@@ -237,6 +237,10 @@ impl Schedule {
             .rev()
             .cloned()
         {
+            // It's a past year, the current year's range is irrelevant.
+            if year < before.year() as u32 {
+                query.reset_month();
+            }
             let month_start = query.month_upper_bound();
 
             if !self.fields.months.ordinals().contains(&month_start) {
@@ -830,6 +834,42 @@ mod test {
         let next = schedule.next_after(&starting_point);
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
+    }
+
+    #[test]
+    fn test_prev_from_future_date_previous_year() {
+        // Schedule before 2022-06-01
+        let starting_point = Utc.with_ymd_and_hms(2022, 6, 1, 0, 0, 0).unwrap();
+
+        // Triggers on 2021-10-27. Note that the month and day are larger than
+        // the month and day in `starting_point`.
+        let expression = "0 5 17 27 10 ? 2021".to_string();
+        let schedule = Schedule::from_str(&expression).unwrap();
+        let prev = schedule.prev_from(&starting_point);
+        assert_eq!(
+            prev,
+            Some(Utc.with_ymd_and_hms(2021, 10, 27, 17, 5, 0).unwrap())
+        );
+
+        // The last fire time of an earlier year must not be bounded by the
+        // starting month, day and time either.
+        let schedule = Schedule::from_str("0 0 12 * * * 2020").unwrap();
+        let starting_point = Utc.with_ymd_and_hms(2027, 5, 9, 18, 28, 50).unwrap();
+        let prev = schedule.prev_from(&starting_point);
+        assert_eq!(
+            prev,
+            Some(Utc.with_ymd_and_hms(2020, 12, 31, 12, 0, 0).unwrap())
+        );
+
+        // An earlier year must not be skipped when the starting month is not
+        // part of the schedule.
+        let schedule = Schedule::from_str("0 0 0 1 May,Aug-Dec * 1970/10").unwrap();
+        let starting_point = Utc.with_ymd_and_hms(2025, 1, 31, 1, 1, 36).unwrap();
+        let prev = schedule.prev_from(&starting_point);
+        assert_eq!(
+            prev,
+            Some(Utc.with_ymd_and_hms(2020, 12, 1, 0, 0, 0).unwrap())
+        );
     }
 
     #[test]
