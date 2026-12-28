@@ -1,17 +1,50 @@
 #[cfg(test)]
 mod tests {
-    use chrono::*;
-    use chrono_tz::Tz;
     use cron::{Schedule, TimeUnitSpec};
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
+    use jiff::{SignedDuration, Timestamp, ZonedDateTime};
     use std::ops::Bound::{Excluded, Included};
     use std::str::FromStr;
+
+    /// A date and time in UTC.
+    fn utc(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> ZonedDateTime {
+        local(&TimeZone::UTC, year, month, day, hour, minute, second)
+    }
+
+    /// A local date and time in `time_zone`. Panics if it is ambiguous or does
+    /// not exist there.
+    fn local(
+        time_zone: &TimeZone,
+        year: i16,
+        month: i8,
+        day: i8,
+        hour: i8,
+        minute: i8,
+        second: i8,
+    ) -> ZonedDateTime {
+        time_zone
+            .to_ambiguous_zoned_datetime(date(year, month, day).at(hour, minute, second, 0))
+            .unambiguous()
+            .unwrap()
+    }
+
+    fn now_utc() -> ZonedDateTime {
+        Timestamp::now().to_zoned_datetime(TimeZone::UTC)
+    }
+
+    /// Formats a date and time as RFC 3339 with its UTC offset, as in
+    /// `2022-11-06T01:00:00-07:00`.
+    fn rfc3339(t: &ZonedDateTime) -> String {
+        t.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+    }
 
     #[test]
     fn test_readme() {
         let expression = "0   30   9,12,15     1,15       May-Aug  Mon,Wed,Fri  2018/2";
         let schedule = Schedule::from_str(expression).unwrap();
         println!("README: Upcoming fire times for '{}':", expression);
-        for datetime in schedule.upcoming(Utc).take(10) {
+        for datetime in schedule.upcoming(TimeZone::UTC).take(10) {
             println!("README: -> {}", datetime);
         }
     }
@@ -21,7 +54,7 @@ mod tests {
         let expression = "* * * * * * *";
         let schedule = Schedule::from_str(expression).unwrap();
         println!("All stars: Upcoming fire times for '{}':", expression);
-        for datetime in schedule.upcoming(Utc).take(10) {
+        for datetime in schedule.upcoming(TimeZone::UTC).take(10) {
             println!("All stars: -> {}", datetime);
         }
     }
@@ -42,7 +75,7 @@ mod tests {
     fn test_parse_with_lists() {
         let expression = "1 2,17,51 1-3,6,9-11 4,29 2,3,7 Tues";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut date = Utc::now();
+        let mut date = now_utc();
         println!("Fire times for {}:", expression);
         for _ in 0..20 {
             date = schedule.after(&date).next().expect("No further dates!");
@@ -55,7 +88,7 @@ mod tests {
         let expression = "0 2,17,51 1-3,6,9-11 4,29 2,3,7 Wed";
         let schedule = Schedule::from_str(expression).unwrap();
         println!("Upcoming fire times for '{}':", expression);
-        for datetime in schedule.upcoming(Utc).take(12) {
+        for datetime in schedule.upcoming(TimeZone::UTC).take(12) {
             println!("-> {}", datetime);
         }
     }
@@ -83,10 +116,10 @@ mod tests {
         let expression = "1 2 3 4 10 Fri";
         let schedule = Schedule::from_str(expression).unwrap();
         let next = schedule
-            .upcoming(Utc)
+            .upcoming(TimeZone::UTC)
             .next()
             .expect("There was no upcoming fire time.");
-        println!("Next fire time: {}", next.to_rfc3339());
+        println!("Next fire time: {}", rfc3339(&next));
     }
 
     #[test]
@@ -94,157 +127,85 @@ mod tests {
         let expression = "1 2 3 4 10 Fri";
         let schedule = Schedule::from_str(expression).unwrap();
         let prev = schedule
-            .upcoming(Utc)
+            .upcoming(TimeZone::UTC)
             .next_back()
             .expect("There was no previous upcoming fire time.");
-        println!("Previous fire time: {}", prev.to_rfc3339());
+        println!("Previous fire time: {}", rfc3339(&prev));
     }
 
     #[test]
     fn test_yearly() {
         let expression = "@yearly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @yearly.");
-        let starting_date = Utc.with_ymd_and_hms(2017, 6, 15, 14, 29, 36).unwrap();
+        let starting_date = utc(2017, 6, 15, 14, 29, 36);
         let mut events = schedule.after(&starting_date);
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2019, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2019, 1, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2020, 1, 1, 0, 0, 0), events.next().unwrap());
     }
 
     #[test]
     fn test_monthly() {
         let expression = "@monthly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @monthly.");
-        let starting_date = Utc.with_ymd_and_hms(2017, 10, 15, 14, 29, 36).unwrap();
+        let starting_date = utc(2017, 10, 15, 14, 29, 36);
         let mut events = schedule.after(&starting_date);
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 11, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 12, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2017, 11, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 12, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
     }
 
     #[test]
     fn test_weekly() {
         let expression = "@weekly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @weekly.");
-        let starting_date = Utc.with_ymd_and_hms(2016, 12, 23, 14, 29, 36).unwrap();
+        let starting_date = utc(2016, 12, 23, 14, 29, 36);
         let mut events = schedule.after(&starting_date);
-        assert_eq!(
-            Utc.with_ymd_and_hms(2016, 12, 25, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 1, 8, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2016, 12, 25, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 1, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 1, 8, 0, 0, 0), events.next().unwrap());
     }
 
     #[test]
     fn test_daily() {
         let expression = "@daily";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @daily.");
-        let starting_date = Utc.with_ymd_and_hms(2016, 12, 29, 14, 29, 36).unwrap();
+        let starting_date = utc(2016, 12, 29, 14, 29, 36);
         let mut events = schedule.after(&starting_date);
-        assert_eq!(
-            Utc.with_ymd_and_hms(2016, 12, 30, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2016, 12, 31, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2016, 12, 30, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2016, 12, 31, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 1, 1, 0, 0, 0), events.next().unwrap());
     }
 
     #[test]
     fn test_hourly() {
         let expression = "@hourly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @hourly.");
-        let starting_date = Utc.with_ymd_and_hms(2017, 2, 25, 22, 29, 36).unwrap();
+        let starting_date = utc(2017, 2, 25, 22, 29, 36);
         let mut events = schedule.after(&starting_date);
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 2, 25, 23, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 2, 26, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2017, 2, 26, 1, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2017, 2, 25, 23, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 2, 26, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2017, 2, 26, 1, 0, 0), events.next().unwrap());
     }
 
     #[test]
     fn test_step_schedule() {
         let expression = "0/20 0/5 0 1 1 * *";
         let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
-        let starting_date = Utc.with_ymd_and_hms(2017, 6, 15, 14, 29, 36).unwrap();
+        let starting_date = utc(2017, 6, 15, 14, 29, 36);
         let mut events = schedule.after(&starting_date);
 
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 0, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 0, 20).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 0, 40).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 0, 20), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 0, 40), events.next().unwrap());
 
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 5, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 5, 20).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 5, 40).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2018, 1, 1, 0, 5, 0), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 5, 20), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 5, 40), events.next().unwrap());
 
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 10, 0).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 10, 20).unwrap(),
-            events.next().unwrap()
-        );
-        assert_eq!(
-            Utc.with_ymd_and_hms(2018, 1, 1, 0, 10, 40).unwrap(),
-            events.next().unwrap()
-        );
+        assert_eq!(utc(2018, 1, 1, 0, 10, 0), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 10, 20), events.next().unwrap());
+        assert_eq!(utc(2018, 1, 1, 0, 10, 40), events.next().unwrap());
     }
 
     #[test]
@@ -334,18 +295,10 @@ mod tests {
     #[test]
     fn test_first_ordinals_not_in_set_1() {
         let schedule = "0 0/10 * * * * *".parse::<Schedule>().unwrap();
-        let start_time_1 = NaiveDate::from_ymd_opt(2017, 10, 24)
-            .unwrap()
-            .and_hms_opt(0, 0, 59)
-            .unwrap();
-        let start_time_1 = Utc.from_utc_datetime(&start_time_1);
+        let start_time_1 = utc(2017, 10, 24, 0, 0, 59);
         let next_time_1 = schedule.after(&start_time_1).next().unwrap();
 
-        let start_time_2 = NaiveDate::from_ymd_opt(2017, 10, 24)
-            .unwrap()
-            .and_hms_opt(0, 1, 0)
-            .unwrap();
-        let start_time_2 = Utc.from_utc_datetime(&start_time_2);
+        let start_time_2 = utc(2017, 10, 24, 0, 1, 0);
         let next_time_2 = schedule.after(&start_time_2).next().unwrap();
         assert_eq!(next_time_1, next_time_2);
     }
@@ -353,11 +306,7 @@ mod tests {
     #[test]
     fn test_first_ordinals_not_in_set_2() {
         let schedule_1 = "00 00 23 * * * *".parse::<Schedule>().unwrap();
-        let start_time = NaiveDate::from_ymd_opt(2018, 11, 15)
-            .unwrap()
-            .and_hms_opt(22, 30, 00)
-            .unwrap();
-        let start_time = Utc.from_utc_datetime(&start_time);
+        let start_time = utc(2018, 11, 15, 22, 30, 0);
         let next_time_1 = schedule_1.after(&start_time).next().unwrap();
 
         let schedule_2 = "00 00 * * * * *".parse::<Schedule>().unwrap();
@@ -368,11 +317,11 @@ mod tests {
     #[test]
     fn test_period_values_any_dom() {
         let schedule = Schedule::from_str("0 0 0 ? * *").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 9, 17, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         assert_eq!(
-            schedule_tz.with_ymd_and_hms(2020, 9, 18, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 9, 18, 0, 0, 0),
             schedule_iter.next().unwrap()
         );
     }
@@ -380,11 +329,11 @@ mod tests {
     #[test]
     fn test_period_values_any_dow() {
         let schedule = Schedule::from_str("0 0 0 * * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 9, 17, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         assert_eq!(
-            schedule_tz.with_ymd_and_hms(2020, 9, 18, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 9, 18, 0, 0, 0),
             schedule_iter.next().unwrap()
         );
     }
@@ -392,16 +341,16 @@ mod tests {
     #[test]
     fn test_period_values_all_seconds() {
         let schedule = Schedule::from_str("*/17 * * * * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 17).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 34).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 51).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 1, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 1, 17).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 1, 34).unwrap(),
+            local(&schedule_tz, 2020, 1, 1, 0, 0, 17),
+            local(&schedule_tz, 2020, 1, 1, 0, 0, 34),
+            local(&schedule_tz, 2020, 1, 1, 0, 0, 51),
+            local(&schedule_tz, 2020, 1, 1, 0, 1, 0),
+            local(&schedule_tz, 2020, 1, 1, 0, 1, 17),
+            local(&schedule_tz, 2020, 1, 1, 0, 1, 34),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -411,14 +360,14 @@ mod tests {
     #[test]
     fn test_period_values_range() {
         let schedule = Schedule::from_str("0 0 0 1 1-4/2 ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 3, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2021, 1, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2021, 3, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2022, 1, 1, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
+            local(&schedule_tz, 2021, 1, 1, 0, 0, 0),
+            local(&schedule_tz, 2021, 3, 1, 0, 0, 0),
+            local(&schedule_tz, 2022, 1, 1, 0, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -428,14 +377,14 @@ mod tests {
     #[test]
     fn test_period_values_range_hours() {
         let schedule = Schedule::from_str("0 0 10-12/2 * * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 10, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 12, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 2, 10, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 2, 12, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 1, 1, 10, 0, 0),
+            local(&schedule_tz, 2020, 1, 1, 12, 0, 0),
+            local(&schedule_tz, 2020, 1, 2, 10, 0, 0),
+            local(&schedule_tz, 2020, 1, 2, 12, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -445,17 +394,17 @@ mod tests {
     #[test]
     fn test_period_values_range_days() {
         let schedule = Schedule::from_str("0 0 0 1-31/10 * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 1, 11, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 21, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 31, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 2, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 2, 11, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 2, 21, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 3, 1, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 1, 11, 0, 0, 0),
+            local(&schedule_tz, 2020, 1, 21, 0, 0, 0),
+            local(&schedule_tz, 2020, 1, 31, 0, 0, 0),
+            local(&schedule_tz, 2020, 2, 1, 0, 0, 0),
+            local(&schedule_tz, 2020, 2, 11, 0, 0, 0),
+            local(&schedule_tz, 2020, 2, 21, 0, 0, 0),
+            local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -465,16 +414,16 @@ mod tests {
     #[test]
     fn test_period_values_range_months() {
         let schedule = Schedule::from_str("0 0 0 1 January-June/1 *").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 2, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 3, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 4, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 5, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 6, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2021, 1, 1, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 2, 1, 0, 0, 0),
+            local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
+            local(&schedule_tz, 2020, 4, 1, 0, 0, 0),
+            local(&schedule_tz, 2020, 5, 1, 0, 0, 0),
+            local(&schedule_tz, 2020, 6, 1, 0, 0, 0),
+            local(&schedule_tz, 2021, 1, 1, 0, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -484,12 +433,12 @@ mod tests {
     #[test]
     fn test_period_values_range_years() {
         let schedule = Schedule::from_str("0 0 0 1 1 ? 2020-2040/10").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2040, 1, 1, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2030, 1, 1, 0, 0, 0),
+            local(&schedule_tz, 2040, 1, 1, 0, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -499,18 +448,18 @@ mod tests {
     #[test]
     fn test_period_values_point() {
         let schedule = Schedule::from_str("0 */21 * * * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 21, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 42, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 1, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 1, 21, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 1, 42, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 2, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 2, 21, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2020, 1, 1, 2, 42, 0).unwrap(),
+            local(&schedule_tz, 2020, 1, 1, 0, 21, 0),
+            local(&schedule_tz, 2020, 1, 1, 0, 42, 0),
+            local(&schedule_tz, 2020, 1, 1, 1, 0, 0),
+            local(&schedule_tz, 2020, 1, 1, 1, 21, 0),
+            local(&schedule_tz, 2020, 1, 1, 1, 42, 0),
+            local(&schedule_tz, 2020, 1, 1, 2, 0, 0),
+            local(&schedule_tz, 2020, 1, 1, 2, 21, 0),
+            local(&schedule_tz, 2020, 1, 1, 2, 42, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -520,14 +469,14 @@ mod tests {
     #[test]
     fn test_period_values_named_range() {
         let schedule = Schedule::from_str("0 0 0 1 January-April/2 ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(&dt);
         let expected_values = [
-            schedule_tz.with_ymd_and_hms(2020, 3, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2021, 1, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2021, 3, 1, 0, 0, 0).unwrap(),
-            schedule_tz.with_ymd_and_hms(2022, 1, 1, 0, 0, 0).unwrap(),
+            local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
+            local(&schedule_tz, 2021, 1, 1, 0, 0, 0),
+            local(&schedule_tz, 2021, 3, 1, 0, 0, 0),
+            local(&schedule_tz, 2022, 1, 1, 0, 0, 0),
         ];
         for expected_value in expected_values.iter() {
             assert_eq!(*expected_value, schedule_iter.next().unwrap());
@@ -549,31 +498,33 @@ mod tests {
     #[test]
     fn test_includes() {
         let schedule = Schedule::from_str("0 0 0 2-31/10 * ?").unwrap();
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let included = schedule_tz.with_ymd_and_hms(2020, 1, 12, 0, 0, 0).unwrap();
-        let not_included = schedule_tz.with_ymd_and_hms(2020, 1, 11, 0, 0, 0).unwrap();
-        assert!(schedule.includes(included));
-        assert!(!schedule.includes(not_included));
+        let schedule_tz = TimeZone::get("Europe/London").unwrap();
+        let included = local(&schedule_tz, 2020, 1, 12, 0, 0, 0);
+        let not_included = local(&schedule_tz, 2020, 1, 11, 0, 0, 0);
+        assert!(schedule.includes(&included));
+        assert!(!schedule.includes(&not_included));
     }
 
     struct CronIterationTestCase {
         name: &'static str,
-        timezone: Tz,
+        timezone: &'static str,
         cron: &'static str,
         expected: &'static [&'static str],
     }
 
-    fn parse_expected_in_tz(timezone: Tz, expected: &str) -> DateTime<Tz> {
-        DateTime::parse_from_rfc3339(expected)
+    fn parse_expected_in_tz(timezone: &str, expected: &str) -> ZonedDateTime {
+        expected
+            .parse::<Timestamp>()
             .unwrap()
-            .with_timezone(&timezone)
+            .in_tz(timezone)
+            .unwrap()
     }
 
     fn dst_iteration_cases() -> Vec<CronIterationTestCase> {
         vec![
             CronIterationTestCase {
                 name: "hourly_fall_back_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0 * * * * *",
                 expected: &[
                     "2022-11-06T01:00:00-07:00",
@@ -585,7 +536,7 @@ mod tests {
             },
             CronIterationTestCase {
                 name: "hourly_spring_forward_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0 * * * * *",
                 expected: &[
                     "2022-03-13T01:00:00-08:00",
@@ -596,7 +547,7 @@ mod tests {
             },
             CronIterationTestCase {
                 name: "subhourly_fall_back_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0/30 * * * * *",
                 expected: &[
                     "2022-11-06T01:00:00-07:00",
@@ -609,7 +560,7 @@ mod tests {
             },
             CronIterationTestCase {
                 name: "subhourly_spring_forward_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0/30 * * * * *",
                 expected: &[
                     "2022-03-13T01:30:00-08:00",
@@ -620,25 +571,25 @@ mod tests {
             },
             CronIterationTestCase {
                 name: "daily_across_fall_back_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0 2 * * * *",
                 expected: &["2022-11-06T02:00:00-08:00", "2022-11-07T02:00:00-08:00"],
             },
             CronIterationTestCase {
                 name: "daily_across_spring_forward_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0 2 * * * *",
                 expected: &["2022-03-14T02:00:00-07:00", "2022-03-15T02:00:00-07:00"],
             },
             CronIterationTestCase {
                 name: "monthly_across_spring_forward_los_angeles",
-                timezone: "America/Los_Angeles".parse().unwrap(),
+                timezone: "America/Los_Angeles",
                 cron: "0 0 2 13 * * *",
                 expected: &["2022-04-13T02:00:00-07:00", "2022-05-13T02:00:00-07:00"],
             },
             CronIterationTestCase {
                 name: "every_15_minutes_repeats_full_hour_during_fall_back",
-                timezone: "Europe/Berlin".parse().unwrap(),
+                timezone: "Europe/Berlin",
                 cron: "0 0/15 * * * * *",
                 expected: &[
                     "2022-10-30T02:00:00+02:00",
@@ -661,12 +612,12 @@ mod tests {
             let schedule = Schedule::from_str(case.cron).unwrap();
             let start = parse_expected_in_tz(case.timezone, case.expected[0]);
 
-            let mut actual = vec![start.to_rfc3339()];
+            let mut actual = vec![rfc3339(&start)];
             actual.extend(
                 schedule
                     .after(&start)
                     .take(case.expected.len().saturating_sub(1))
-                    .map(|dt| dt.to_rfc3339()),
+                    .map(|dt| rfc3339(&dt)),
             );
 
             let expected = case
@@ -684,13 +635,13 @@ mod tests {
             let schedule = Schedule::from_str(case.cron).unwrap();
             let last = parse_expected_in_tz(case.timezone, case.expected[case.expected.len() - 1]);
 
-            let mut actual = vec![last.to_rfc3339()];
+            let mut actual = vec![rfc3339(&last)];
             actual.extend(
                 schedule
                     .after(&last)
                     .rev()
                     .take(case.expected.len().saturating_sub(1))
-                    .map(|dt| dt.to_rfc3339()),
+                    .map(|dt| rfc3339(&dt)),
             );
 
             let expected_reversed = case
@@ -729,22 +680,19 @@ mod tests {
         // Regression test for #156: in Africa/Ceuta the clock went back from
         // 03:00 +02:00 to 02:00 +01:00 on 2019-10-27. The two passes through
         // the repeated hour must not be interleaved.
-        let tz: Tz = "Africa/Ceuta".parse().unwrap();
-        let start = Utc
-            .with_ymd_and_hms(2019, 10, 26, 1, 0, 0)
-            .unwrap()
-            .with_timezone(&tz);
-        let end = Utc.with_ymd_and_hms(2019, 10, 28, 1, 0, 0).unwrap();
+        let start =
+            utc(2019, 10, 26, 1, 0, 0).with_time_zone(TimeZone::get("Africa/Ceuta").unwrap());
+        let end = utc(2019, 10, 28, 1, 0, 0);
         let schedule = Schedule::from_str("0 */15 * * * *").unwrap();
-        let times: Vec<_> = schedule
-            .after(&start)
-            .take_while(|t| t.with_timezone(&Utc) <= end)
-            .collect();
+        let times: Vec<_> = schedule.after(&start).take_while(|t| *t <= end).collect();
 
         // 48 elapsed hours, four times per hour, with no gaps or duplicates.
         assert_eq!(times.len(), 48 * 4);
         for w in times.windows(2) {
-            assert_eq!(w[1] - w[0], TimeDelta::minutes(15));
+            assert_eq!(
+                w[1].timestamp().duration_since(w[0].timestamp()),
+                SignedDuration::from_mins(15)
+            );
         }
         if let Some(i) = times.windows(2).position(|w| w[1] <= w[0]) {
             panic!("{} is followed by {}", times[i], times[i + 1]);
@@ -753,9 +701,9 @@ mod tests {
         // Both passes through 02:xx are present: first +02:00, then +01:00.
         let repeated: Vec<_> = times
             .iter()
-            .filter(|t| t.date_naive() == NaiveDate::from_ymd_opt(2019, 10, 27).unwrap())
+            .filter(|t| t.date() == date(2019, 10, 27))
             .filter(|t| t.hour() == 2)
-            .map(|t| t.to_rfc3339())
+            .map(rfc3339)
             .collect();
         assert_eq!(
             repeated,

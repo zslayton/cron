@@ -18,8 +18,9 @@
 use std::collections::btree_set;
 use std::iter::Rev;
 
-use chrono::offset::{LocalResult, TimeZone};
-use chrono::{DateTime, Datelike, NaiveDateTime, Timelike};
+use jiff::civil;
+use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{Timestamp, ZonedDateTime};
 
 use crate::ordinal::{Ordinal, OrdinalSet};
 use crate::schedule::{Schedule, ScheduleFields};
@@ -301,8 +302,8 @@ fn clamp_to_supported_years(
 impl Schedule {
     /// The nearest fire time strictly beyond `start` in `direction`: the
     /// first one after it when searching forward, the last one before it
-    /// when searching backward. Returns `None` if there is none within the
-    /// supported years.
+    /// when searching backward, in the time zone of `start`. Returns `None`
+    /// if there is none within the supported years.
     ///
     /// Candidates come from [`ScheduleFields::first_match`] in local time and
     /// are converted to instants in the time zone of `start`:
@@ -321,21 +322,31 @@ impl Schedule {
     ///   times can still be beyond it. The search therefore begins that much
     ///   earlier in local time (later, going backward): the length of the
     ///   repeated period.
-    pub(crate) fn search<Z: TimeZone>(
+    pub(crate) fn search(
         &self,
-        start: &DateTime<Z>,
+        start: &ZonedDateTime,
         direction: Direction,
-    ) -> Option<DateTime<Z>> {
-        let time_zone = start.timezone();
-        let mut cursor = start.naive_local();
-        if let LocalResult::Ambiguous(earlier, later) = time_zone.from_local_datetime(&cursor) {
-            let overlap = later.clone() - earlier.clone();
-            let (nearer, _) = direction.order(earlier, later);
-            if *start == nearer {
-                cursor = match direction {
-                    Direction::Forward => cursor - overlap,
-                    Direction::Backward => cursor + overlap,
+    ) -> Option<ZonedDateTime> {
+        let time_zone = start.time_zone();
+        let start_instant = start.timestamp();
+        let mut cursor = start.datetime();
+        if let AmbiguousOffset::Fold { before, after } =
+            time_zone.to_ambiguous_timestamp(cursor).offset()
+        {
+            // `before` is the offset in effect before clocks went back: it
+            // gives the first pass, and `after` the second. `order` takes them
+            // in that chronological order; it does not compare the offsets,
+            // whose numeric order is the reverse.
+            let overlap = before.duration_since(after);
+            let (nearer_offset, _) = direction.order(before, after);
+            if start.offset() == nearer_offset {
+                let moved = match direction {
+                    Direction::Forward => cursor.checked_sub(overlap),
+                    Direction::Backward => cursor.checked_add(overlap),
                 };
+                // Only fails at the very ends of jiff's supported range, far
+                // outside the years a schedule can match.
+                cursor = moved.unwrap_or(cursor);
             }
         }
 
@@ -347,41 +358,34 @@ impl Schedule {
         // search can exclude it. Going backward, one of its instants is
         // beyond `start` exactly when `start` has a fraction: 12:00:00 comes
         // before 12:00:00.5.
-        let has_fraction = start.timestamp_subsec_nanos() > 0;
+        let has_fraction = start.subsec_nanosecond() != 0;
         let mut bound = match direction {
             Direction::Backward if has_fraction => Bound::Inclusive,
             _ => Bound::Exclusive,
         };
-        let mut cursor = to_local(&cursor);
+        let mut cursor = to_local(cursor);
         // The farther instant of a repeated local time, while it is the best
         // answer found so far but a nearer one may still turn up.
-        let mut set_aside: Option<DateTime<Z>> = None;
-        let nearest = |set_aside: Option<DateTime<Z>>, candidate: DateTime<Z>| match set_aside {
+        let mut set_aside: Option<Timestamp> = None;
+        let nearest = |set_aside: Option<Timestamp>, candidate: Timestamp| match set_aside {
             Some(kept) => direction.nearer(kept, candidate),
             None => candidate,
         };
 
         while let Some(local) = self.fields.first_match(cursor, direction, bound) {
-            match time_zone.with_ymd_and_hms(
-                local.year,
-                local.month,
-                local.day,
-                local.hour,
-                local.minute,
-                local.second,
-            ) {
-                LocalResult::None => {}
-                LocalResult::Single(instant) => {
-                    if direction.is_beyond(&instant, start) {
-                        return Some(nearest(set_aside, instant));
+            match instants(time_zone, local) {
+                Instants::None => {}
+                Instants::One(instant) => {
+                    if direction.is_beyond(&instant, &start_instant) {
+                        return Some(in_zone(nearest(set_aside, instant), time_zone));
                     }
                 }
-                LocalResult::Ambiguous(earlier, later) => {
+                Instants::Two(earlier, later) => {
                     let (nearer, farther) = direction.order(earlier, later);
-                    if direction.is_beyond(&nearer, start) {
-                        return Some(nearest(set_aside, nearer));
+                    if direction.is_beyond(&nearer, &start_instant) {
+                        return Some(in_zone(nearest(set_aside, nearer), time_zone));
                     }
-                    if direction.is_beyond(&farther, start) {
+                    if direction.is_beyond(&farther, &start_instant) {
                         set_aside = Some(nearest(set_aside, farther));
                     }
                 }
@@ -389,19 +393,64 @@ impl Schedule {
             cursor = local;
             bound = Bound::Exclusive;
         }
-        set_aside
+        set_aside.map(|instant| in_zone(instant, time_zone))
     }
 }
 
-/// The local date and time of `naive`, dropping any fraction of a second.
-fn to_local(naive: &NaiveDateTime) -> LocalDateTime {
+/// The instants at which a local date and time occurs in a time zone.
+enum Instants {
+    /// The local time falls in a gap, where clocks went forward over it.
+    None,
+    /// The local time occurs once.
+    One(Timestamp),
+    /// The local time falls in a repeated period, where clocks went back
+    /// over it: earlier, then later.
+    Two(Timestamp, Timestamp),
+}
+
+fn instants(time_zone: &TimeZone, local: LocalDateTime) -> Instants {
+    // Every `LocalDateTime` the search produces is a valid date and time in
+    // the supported years, so neither the conversion nor the offsets can
+    // fail; treat a failure like a gap rather than panic.
+    let Ok(local) = civil::DateTime::new(
+        local.year as i16,
+        local.month as i8,
+        local.day as i8,
+        local.hour as i8,
+        local.minute as i8,
+        local.second as i8,
+        0,
+    ) else {
+        return Instants::None;
+    };
+    match time_zone.to_ambiguous_timestamp(local).offset() {
+        AmbiguousOffset::Unambiguous { offset } => match offset.to_timestamp(local) {
+            Ok(instant) => Instants::One(instant),
+            Err(_) => Instants::None,
+        },
+        AmbiguousOffset::Gap { .. } => Instants::None,
+        AmbiguousOffset::Fold { before, after } => {
+            match (before.to_timestamp(local), after.to_timestamp(local)) {
+                (Ok(earlier), Ok(later)) => Instants::Two(earlier, later),
+                _ => Instants::None,
+            }
+        }
+    }
+}
+
+fn in_zone(instant: Timestamp, time_zone: &TimeZone) -> ZonedDateTime {
+    instant.to_zoned_datetime(time_zone.clone())
+}
+
+/// The local date and time of `local`, dropping any fraction of a second.
+fn to_local(local: civil::DateTime) -> LocalDateTime {
     LocalDateTime {
-        year: naive.year(),
-        month: naive.month(),
-        day: naive.day(),
-        hour: naive.hour(),
-        minute: naive.minute(),
-        second: naive.second(),
+        year: i32::from(local.year()),
+        month: local.month() as Ordinal,
+        day: local.day() as Ordinal,
+        hour: local.hour() as Ordinal,
+        minute: local.minute() as Ordinal,
+        second: local.second() as Ordinal,
     }
 }
 
@@ -435,11 +484,11 @@ fn weekday_from_sunday(year: Ordinal, month: Ordinal, day: Ordinal) -> Ordinal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
+    use jiff::civil::{date, Date};
     use std::str::FromStr;
 
     fn local(s: &str) -> LocalDateTime {
-        to_local(&NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap())
+        to_local(s.parse::<civil::DateTime>().unwrap())
     }
 
     fn first(
@@ -453,29 +502,29 @@ mod tests {
     }
 
     #[test]
-    fn weekday_matches_chrono_for_every_supported_day() {
-        let mut date = NaiveDate::from_ymd_opt(1969, 1, 1).unwrap();
-        let end = NaiveDate::from_ymd_opt(2101, 12, 31).unwrap();
-        while date <= end {
+    fn weekday_matches_jiff_for_every_supported_day() {
+        let mut day: Date = date(1969, 1, 1);
+        while day <= date(2101, 12, 31) {
             assert_eq!(
-                weekday_from_sunday(date.year() as Ordinal, date.month(), date.day()),
-                date.weekday().number_from_sunday(),
-                "{date}"
+                weekday_from_sunday(
+                    day.year() as Ordinal,
+                    day.month() as Ordinal,
+                    day.day() as Ordinal
+                ),
+                day.weekday().to_sunday_one_offset() as Ordinal,
+                "{day}"
             );
-            date = date.succ_opt().unwrap();
+            day = day.tomorrow().unwrap();
         }
     }
 
     #[test]
-    fn days_in_month_matches_chrono_for_every_supported_month() {
+    fn days_in_month_matches_jiff_for_every_supported_month() {
         for year in 1969..=2101 {
             for month in 1..=12 {
-                let first = NaiveDate::from_ymd_opt(year, month, 1).unwrap();
-                let next = first.checked_add_months(chrono::Months::new(1)).unwrap();
-                let expected = (next - first).num_days() as Ordinal;
                 assert_eq!(
-                    days_in_month(month, year as Ordinal),
-                    expected,
+                    days_in_month(month as Ordinal, year as Ordinal),
+                    date(year, month, 1).days_in_month() as Ordinal,
                     "{year}-{month}"
                 );
             }
@@ -484,7 +533,7 @@ mod tests {
 
     #[test]
     fn inclusive_returns_a_matching_start_and_exclusive_does_not() {
-        let start = "2021-06-15 12:00:00";
+        let start = "2021-06-15T12:00:00";
         assert_eq!(
             first("0 0 * * * *", start, Direction::Forward, Bound::Inclusive),
             Some(local(start))
@@ -495,11 +544,11 @@ mod tests {
         );
         assert_eq!(
             first("0 0 * * * *", start, Direction::Forward, Bound::Exclusive),
-            Some(local("2021-06-15 13:00:00"))
+            Some(local("2021-06-15T13:00:00"))
         );
         assert_eq!(
             first("0 0 * * * *", start, Direction::Backward, Bound::Exclusive),
-            Some(local("2021-06-15 11:00:00"))
+            Some(local("2021-06-15T11:00:00"))
         );
     }
 
@@ -510,20 +559,20 @@ mod tests {
         assert_eq!(
             first(
                 "* * * * * *",
-                "2020-12-31 23:59:59",
+                "2020-12-31T23:59:59",
                 Direction::Forward,
                 Bound::Exclusive
             ),
-            Some(local("2021-01-01 00:00:00"))
+            Some(local("2021-01-01T00:00:00"))
         );
         assert_eq!(
             first(
                 "* * * * * *",
-                "2021-01-01 00:00:00",
+                "2021-01-01T00:00:00",
                 Direction::Backward,
                 Bound::Exclusive
             ),
-            Some(local("2020-12-31 23:59:59"))
+            Some(local("2020-12-31T23:59:59"))
         );
     }
 
@@ -535,20 +584,20 @@ mod tests {
         assert_eq!(
             first(
                 "0 30 9,17 * * *",
-                "2021-06-15 12:00:00",
+                "2021-06-15T12:00:00",
                 Direction::Backward,
                 Bound::Exclusive
             ),
-            Some(local("2021-06-15 09:30:00"))
+            Some(local("2021-06-15T09:30:00"))
         );
         assert_eq!(
             first(
                 "0 30 9,17 * * *",
-                "2021-06-15 08:00:00",
+                "2021-06-15T08:00:00",
                 Direction::Backward,
                 Bound::Exclusive
             ),
-            Some(local("2021-06-14 17:30:00"))
+            Some(local("2021-06-14T17:30:00"))
         );
     }
 
@@ -557,16 +606,16 @@ mod tests {
         assert_eq!(
             first(
                 "0 0 0 1 1 *",
-                "1950-06-01 00:00:00",
+                "1950-06-01T00:00:00",
                 Direction::Forward,
                 Bound::Exclusive
             ),
-            Some(local("1970-01-01 00:00:00"))
+            Some(local("1970-01-01T00:00:00"))
         );
         assert_eq!(
             first(
                 "0 0 0 1 1 *",
-                "1950-06-01 00:00:00",
+                "1950-06-01T00:00:00",
                 Direction::Backward,
                 Bound::Exclusive
             ),
@@ -575,16 +624,16 @@ mod tests {
         assert_eq!(
             first(
                 "0 0 0 1 1 *",
-                "2150-06-01 00:00:00",
+                "2150-06-01T00:00:00",
                 Direction::Backward,
                 Bound::Exclusive
             ),
-            Some(local("2100-01-01 00:00:00"))
+            Some(local("2100-01-01T00:00:00"))
         );
         assert_eq!(
             first(
                 "0 0 0 1 1 *",
-                "2150-06-01 00:00:00",
+                "2150-06-01T00:00:00",
                 Direction::Forward,
                 Bound::Exclusive
             ),
@@ -597,7 +646,7 @@ mod tests {
         assert_eq!(
             first(
                 "0 0 0 30 2 *",
-                "2021-01-01 00:00:00",
+                "2021-01-01T00:00:00",
                 Direction::Forward,
                 Bound::Inclusive
             ),
@@ -606,7 +655,7 @@ mod tests {
         assert_eq!(
             first(
                 "0 0 0 30 2 *",
-                "2021-01-01 00:00:00",
+                "2021-01-01T00:00:00",
                 Direction::Backward,
                 Bound::Inclusive
             ),
