@@ -21,7 +21,7 @@ phf = { version = "0.13", features = ["macros"] }
 serde = {version = "1.0.164", optional = true }
 
 [dev-dependencies]
-chrono-tz = "~0.6"
+chrono-tz = "0.10"
 serde_test = "1.0.164"
 
 # Dev-dependency for feature "serde".
