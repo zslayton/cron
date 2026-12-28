@@ -1,5 +1,5 @@
 # cron [![Rust](https://github.com/zslayton/cron/workflows/Rust/badge.svg)](https://github.com/zslayton/cron/actions) [![](https://img.shields.io/crates/v/cron.svg)](https://crates.io/crates/cron) [![](https://docs.rs/cron/badge.svg)](https://docs.rs/cron)
-A cron expression parser. Works with stable Rust v1.28.0.
+A cron expression parser. Requires Rust 1.87 or newer.
 
 ```rust
 use cron::Schedule;

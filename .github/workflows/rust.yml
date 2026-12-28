@@ -28,3 +28,22 @@ jobs:
       run: cargo fmt -- --check
     - name: Check linting
       run: cargo clippy --all-targets --all-features -- -D warnings
+
+  msrv:
+    # Checks that the crate builds and passes its tests on the minimum supported
+    # Rust version declared as `rust-version` in Cargo.toml.
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Read rust-version from Cargo.toml
+      run: echo "MSRV=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_ENV"
+    - name: Install Rust ${{ env.MSRV }}
+      run: rustup toolchain install "$MSRV" --profile minimal
+    - name: Resolve dependencies compatible with Rust ${{ env.MSRV }}
+      # Some dev-dependencies need a newer Rust; pick versions that support the MSRV.
+      run: cargo +"$MSRV" generate-lockfile
+      env:
+        CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    - name: Run tests (all features)
+      run: cargo +"$MSRV" test --verbose --all-features
