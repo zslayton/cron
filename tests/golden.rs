@@ -4,11 +4,11 @@
 //! The test computes the next and previous fire times from that start and
 //! compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
 //!
-//! The point is to pin today's exact behavior, including how daylight-saving
-//! gaps and repeated hours are handled, so the search engine can be refactored
-//! or moved to another date-time library without anyone noticing a change.
-//! The fixture is plain text and does not depend on chrono, so it stays valid
-//! when the time library is replaced.
+//! The fixture records the exact results, including how daylight-saving gaps
+//! and repeated hours are handled, so any change to the search, intended or
+//! not, shows up as a diff of the fixture. The fixture is plain text and does
+//! not depend on a date-time library, so the same file applies whichever
+//! library the crate is built on.
 //!
 //! When a change in behavior is intended, regenerate the fixture and review
 //! the diff:
@@ -99,7 +99,8 @@ const CASES: &[Case] = &[
         "UTC",
         "2021-06-15T12:00:00Z",
     ),
-    // A start with a fraction of a second: pins how the fraction is rounded.
+    // A start with a fraction of a second: the previous fire time is the
+    // start's own whole second, and the next one is the following second.
     case(
         "start_with_fractional_second",
         "* * * * * *",
@@ -156,7 +157,7 @@ const CASES: &[Case] = &[
         "2021-01-01T00:00:00Z",
     ),
     // Day of month and day of week are combined with AND (Friday the 13th).
-    // A future dialect option may offer OR; the default must keep AND.
+    // Some cron dialects combine them with OR instead; this is the default.
     case(
         "day_of_month_and_day_of_week_are_anded",
         "0 0 0 13 * Fri",
@@ -269,7 +270,8 @@ const CASES: &[Case] = &[
         "Europe/Paris",
         "2021-03-28T00:30:00+01:00",
     ),
-    // Daily at 02:30 in Paris: that day has no 02:30, so it has no fire time.
+    // Daily at 02:30 in Paris: 2021-03-28 has no 02:30, so the schedule does
+    // not fire that day.
     case(
         "paris_spring_forward_daily_in_gap",
         "0 30 2 * * *",
@@ -310,8 +312,8 @@ const CASES: &[Case] = &[
         "2021-10-31T01:40:00+02:00",
         12,
     ),
-    // Daily at 02:30 in Paris on the fall-back day: pins how often a daily
-    // schedule fires when its time happens twice.
+    // Daily at 02:30 in Paris on the fall-back day: 02:30 happens twice, and
+    // the schedule fires at both instants.
     case(
         "paris_fall_back_daily_in_repeated_hour",
         "0 30 2 * * *",
@@ -392,8 +394,9 @@ const CASES: &[Case] = &[
         "2022-10-15T00:00:00-04:00",
         8,
     ),
-    // A future date in a zone with stable rules (EU since 1996): pins behavior
-    // far from the present.
+    // A date decades ahead, in a zone whose rules (EU, since 1996) have not
+    // changed: offset changes that far ahead come from the zone's recurring
+    // rule rather than from a list of known transitions.
     case(
         "paris_future_fall_back",
         "0 0 * * * *",

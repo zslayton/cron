@@ -259,8 +259,9 @@ fn search_matches_brute_force_reference() {
         for _ in 0..3 {
             let offset = FixedOffset::east_opt(offsets[rng.range(0, 2) as usize]).unwrap();
             // With a year field, start within a year of an included year, so
-            // that both directions cross the schedule's year boundaries
-            // (where #159 was). Otherwise, start anywhere from 1975 to 2094.
+            // that both directions cross the schedule's year boundaries,
+            // where bugs like #159 occur. Otherwise, start anywhere from
+            // 1975 to 2094.
             let base_year = if schedule.years().is_all() {
                 rng.range(1975, 2094) as i32
             } else {
