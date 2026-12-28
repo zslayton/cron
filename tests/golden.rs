@@ -360,6 +360,16 @@ const CASES: &[Case] = &[
         "2022-04-03T01:15:00+11:00",
         10,
     ),
+    // Troll station (Antarctica) turns clocks back two hours (03:00 +02:00 to
+    // 01:00 +00:00), so the repeated period spans two clock hours. Starting
+    // late in the first pass, the next hourly fire time is 01:00 in the
+    // second pass, even though 01:00 is two clock hours earlier.
+    case(
+        "troll_two_hour_fall_back",
+        "0 0 * * * *",
+        "Antarctica/Troll",
+        "2022-10-30T02:30:00+02:00",
+    ),
     // Southern hemisphere: Sydney turns clocks back in April.
     case_n(
         "sydney_fall_back",
