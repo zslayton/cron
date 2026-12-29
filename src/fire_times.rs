@@ -1,0 +1,189 @@
+//! Iterators over the fire times of a schedule.
+
+use std::iter::FusedIterator;
+use std::ops::{Bound, RangeBounds};
+
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+use jiff::ZonedDateTime;
+
+use crate::schedule::Schedule;
+use crate::search::Direction;
+
+/// The fire times of a [`Schedule`] within a range of instants, in
+/// chronological order. See [`Schedule::fire_times`].
+///
+/// Iterating from the back with [`next_back`](DoubleEndedIterator::next_back)
+/// or [`rev`](Iterator::rev) yields the same fire times, latest first. A
+/// range without an end still has a last fire time, since schedules end with
+/// the year 2100.
+#[derive(Clone, Debug)]
+pub struct FireTimes {
+    schedule: Schedule,
+    /// Where the next fire time from the front is searched from.
+    front: Edge,
+    /// Where the next fire time from the back is searched from.
+    back: Edge,
+    /// Set once the two ends have met, so that the iterator stays empty.
+    done: bool,
+}
+
+/// One end of the part of the range that has not been iterated yet.
+#[derive(Clone, Debug)]
+struct Edge {
+    at: ZonedDateTime,
+    /// Whether `at` itself is part of the range.
+    inclusive: bool,
+}
+
+impl FireTimes {
+    pub(crate) fn new(schedule: Schedule, range: impl RangeBounds<ZonedDateTime>) -> FireTimes {
+        let start = range.start_bound().cloned();
+        let end = range.end_bound().cloned();
+        // All fire times are given in one time zone: that of the start of
+        // the range, or of its end if it has no start.
+        let time_zone = match (&start, &end) {
+            (Bound::Included(t) | Bound::Excluded(t), _) => t.time_zone().clone(),
+            (Bound::Unbounded, Bound::Included(t) | Bound::Excluded(t)) => t.time_zone().clone(),
+            (Bound::Unbounded, Bound::Unbounded) => TimeZone::UTC,
+        };
+        let front = match start {
+            Bound::Included(t) => Edge::new(t, true, &time_zone),
+            Bound::Excluded(t) => Edge::new(t, false, &time_zone),
+            Bound::Unbounded => Edge {
+                at: earliest_supported(&time_zone),
+                inclusive: true,
+            },
+        };
+        let back = match end {
+            Bound::Included(t) => Edge::new(t, true, &time_zone),
+            Bound::Excluded(t) => Edge::new(t, false, &time_zone),
+            Bound::Unbounded => Edge {
+                at: after_latest_supported(&time_zone),
+                inclusive: false,
+            },
+        };
+        FireTimes {
+            schedule,
+            front,
+            back,
+            done: false,
+        }
+    }
+
+    /// The nearest fire time from `edge` in `direction`, including the edge
+    /// itself when it is inclusive.
+    fn nearest(&self, edge: &Edge, direction: Direction) -> Option<ZonedDateTime> {
+        if edge.inclusive && self.schedule.is_fire_time(&edge.at) {
+            Some(edge.at.clone())
+        } else {
+            self.schedule.search(&edge.at, direction)
+        }
+    }
+
+    /// Takes the nearest fire time from one end, if it is still within the
+    /// other end, and moves that end past it.
+    fn take(&mut self, direction: Direction) -> Option<ZonedDateTime> {
+        if self.done {
+            return None;
+        }
+        let (near, far) = match direction {
+            Direction::Forward => (&self.front, &self.back),
+            Direction::Backward => (&self.back, &self.front),
+        };
+        let within = |t: &ZonedDateTime| match (direction, far.inclusive) {
+            (Direction::Forward, true) => *t <= far.at,
+            (Direction::Forward, false) => *t < far.at,
+            (Direction::Backward, true) => *t >= far.at,
+            (Direction::Backward, false) => *t > far.at,
+        };
+        match self.nearest(near, direction).filter(within) {
+            Some(t) => {
+                let near = match direction {
+                    Direction::Forward => &mut self.front,
+                    Direction::Backward => &mut self.back,
+                };
+                *near = Edge {
+                    at: t.clone(),
+                    inclusive: false,
+                };
+                Some(t)
+            }
+            None => {
+                self.done = true;
+                None
+            }
+        }
+    }
+}
+
+impl Edge {
+    fn new(at: ZonedDateTime, inclusive: bool, time_zone: &TimeZone) -> Edge {
+        Edge {
+            at: at.with_time_zone(time_zone.clone()),
+            inclusive,
+        }
+    }
+}
+
+/// The first instant of 1970-01-01 in `time_zone`: no fire time comes before
+/// it.
+fn earliest_supported(time_zone: &TimeZone) -> ZonedDateTime {
+    time_zone
+        .to_ambiguous_zoned_datetime(date(1970, 1, 1).at(0, 0, 0, 0))
+        .earlier()
+        .expect("1970 is within jiff's supported range")
+}
+
+/// The last instant of 2101-01-01T00:00 in `time_zone`: every fire time
+/// comes before it.
+fn after_latest_supported(time_zone: &TimeZone) -> ZonedDateTime {
+    time_zone
+        .to_ambiguous_zoned_datetime(date(2101, 1, 1).at(0, 0, 0, 0))
+        .later()
+        .expect("2101 is within jiff's supported range")
+}
+
+impl Iterator for FireTimes {
+    type Item = ZonedDateTime;
+
+    fn next(&mut self) -> Option<ZonedDateTime> {
+        self.take(Direction::Forward)
+    }
+}
+
+impl DoubleEndedIterator for FireTimes {
+    fn next_back(&mut self) -> Option<ZonedDateTime> {
+        self.take(Direction::Backward)
+    }
+}
+
+impl FusedIterator for FireTimes {}
+
+/// The fire times of a [`Schedule`] after a starting time, in chronological
+/// order. See [`Schedule::after`] and [`Schedule::upcoming`].
+///
+/// This iterator only goes forward. For fire times before a point in time,
+/// iterate a [`FireTimes`] from the back: `schedule.fire_times(..t).rev()`.
+#[derive(Clone, Debug)]
+pub struct ScheduleIterator {
+    fire_times: FireTimes,
+}
+
+impl ScheduleIterator {
+    pub(crate) fn new(schedule: Schedule, after: ZonedDateTime) -> ScheduleIterator {
+        ScheduleIterator {
+            fire_times: FireTimes::new(schedule, (Bound::Excluded(after), Bound::Unbounded)),
+        }
+    }
+}
+
+impl Iterator for ScheduleIterator {
+    type Item = ZonedDateTime;
+
+    fn next(&mut self) -> Option<ZonedDateTime> {
+        self.fire_times.next()
+    }
+}
+
+impl FusedIterator for ScheduleIterator {}

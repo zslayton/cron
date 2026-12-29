@@ -13,7 +13,7 @@ fn main() {
   let schedule = Schedule::from_str(expression).unwrap();
   let start = date(2018, 1, 1).to_zoned_datetime(TimeZone::UTC).unwrap();
   println!("Fire times after {start}:");
-  for datetime in schedule.after(&start).take(10) {
+  for datetime in schedule.after(start).take(10) {
     println!("-> {datetime}");
   }
 }
@@ -35,6 +35,19 @@ Fire times after 2018-01-01T00:00:00+00:00[UTC]:
 
 To start from the current time, use `schedule.upcoming(time_zone)`, for
 example `schedule.upcoming(TimeZone::system())`.
+
+Other ways to query a schedule:
+
+```rust
+// The next fire time strictly after `t`, and the last one strictly before it.
+let next = schedule.next_after(&t);
+let prev = schedule.prev_before(&t);
+
+// Fire times within a range, which can be iterated from either end.
+// `start..end` includes `start` and excludes `end`; `..=end` includes `end`.
+let in_range: Vec<_> = schedule.fire_times(start..end).collect();
+let latest_first: Vec<_> = schedule.fire_times(..=t).rev().take(3).collect();
+```
 
 A schedule is evaluated in the time zone of the starting time: `0 30 9 * * *`
 fires at 09:30 local time there. When clocks go forward, fire times in the
@@ -80,8 +93,7 @@ For example, with `chrono_tz`:
 let tz = chrono_tz::Europe::Berlin;
 let now = Utc::now().with_timezone(&tz);
 let next = schedule
-    .after(&to_jiff(&now, TimeZone::get(tz.name())?))
-    .next()
+    .next_after(&to_jiff(&now, TimeZone::get(tz.name())?))
     .map(|t| to_chrono(&t).with_timezone(&tz));
 ```
 

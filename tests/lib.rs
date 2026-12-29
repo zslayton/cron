@@ -4,7 +4,7 @@ mod tests {
     use jiff::civil::date;
     use jiff::tz::TimeZone;
     use jiff::{SignedDuration, Timestamp, ZonedDateTime};
-    use std::ops::Bound::{Excluded, Included};
+    use std::ops::Bound::{self, Excluded, Included};
     use std::str::FromStr;
 
     /// A date and time in UTC.
@@ -78,7 +78,7 @@ mod tests {
         let mut date = now_utc();
         println!("Fire times for {}:", expression);
         for _ in 0..20 {
-            date = schedule.after(&date).next().expect("No further dates!");
+            date = schedule.next_after(&date).expect("No further dates!");
             println!("-> {}", date);
         }
     }
@@ -127,9 +127,8 @@ mod tests {
         let expression = "1 2 3 4 10 Fri";
         let schedule = Schedule::from_str(expression).unwrap();
         let prev = schedule
-            .upcoming(TimeZone::UTC)
-            .next_back()
-            .expect("There was no previous upcoming fire time.");
+            .prev_before(&now_utc())
+            .expect("There was no previous fire time.");
         println!("Previous fire time: {}", rfc3339(&prev));
     }
 
@@ -138,7 +137,7 @@ mod tests {
         let expression = "@yearly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @yearly.");
         let starting_date = utc(2017, 6, 15, 14, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
         assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2019, 1, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2020, 1, 1, 0, 0, 0), events.next().unwrap());
@@ -149,7 +148,7 @@ mod tests {
         let expression = "@monthly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @monthly.");
         let starting_date = utc(2017, 10, 15, 14, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
         assert_eq!(utc(2017, 11, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 12, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
@@ -160,7 +159,7 @@ mod tests {
         let expression = "@weekly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @weekly.");
         let starting_date = utc(2016, 12, 23, 14, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
         assert_eq!(utc(2016, 12, 25, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 1, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 1, 8, 0, 0, 0), events.next().unwrap());
@@ -171,7 +170,7 @@ mod tests {
         let expression = "@daily";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @daily.");
         let starting_date = utc(2016, 12, 29, 14, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
         assert_eq!(utc(2016, 12, 30, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2016, 12, 31, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 1, 1, 0, 0, 0), events.next().unwrap());
@@ -182,7 +181,7 @@ mod tests {
         let expression = "@hourly";
         let schedule = Schedule::from_str(expression).expect("Failed to parse @hourly.");
         let starting_date = utc(2017, 2, 25, 22, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
         assert_eq!(utc(2017, 2, 25, 23, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 2, 26, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2017, 2, 26, 1, 0, 0), events.next().unwrap());
@@ -193,7 +192,7 @@ mod tests {
         let expression = "0/20 0/5 0 1 1 * *";
         let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
         let starting_date = utc(2017, 6, 15, 14, 29, 36);
-        let mut events = schedule.after(&starting_date);
+        let mut events = schedule.after(starting_date);
 
         assert_eq!(utc(2018, 1, 1, 0, 0, 0), events.next().unwrap());
         assert_eq!(utc(2018, 1, 1, 0, 0, 20), events.next().unwrap());
@@ -296,10 +295,10 @@ mod tests {
     fn test_first_ordinals_not_in_set_1() {
         let schedule = "0 0/10 * * * * *".parse::<Schedule>().unwrap();
         let start_time_1 = utc(2017, 10, 24, 0, 0, 59);
-        let next_time_1 = schedule.after(&start_time_1).next().unwrap();
+        let next_time_1 = schedule.after(start_time_1).next().unwrap();
 
         let start_time_2 = utc(2017, 10, 24, 0, 1, 0);
-        let next_time_2 = schedule.after(&start_time_2).next().unwrap();
+        let next_time_2 = schedule.after(start_time_2).next().unwrap();
         assert_eq!(next_time_1, next_time_2);
     }
 
@@ -307,10 +306,10 @@ mod tests {
     fn test_first_ordinals_not_in_set_2() {
         let schedule_1 = "00 00 23 * * * *".parse::<Schedule>().unwrap();
         let start_time = utc(2018, 11, 15, 22, 30, 0);
-        let next_time_1 = schedule_1.after(&start_time).next().unwrap();
+        let next_time_1 = schedule_1.after(start_time.clone()).next().unwrap();
 
         let schedule_2 = "00 00 * * * * *".parse::<Schedule>().unwrap();
-        let next_time_2 = schedule_2.after(&start_time).next().unwrap();
+        let next_time_2 = schedule_2.after(start_time.clone()).next().unwrap();
         assert_eq!(next_time_1, next_time_2);
     }
 
@@ -319,7 +318,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 ? * *").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         assert_eq!(
             local(&schedule_tz, 2020, 9, 18, 0, 0, 0),
             schedule_iter.next().unwrap()
@@ -331,7 +330,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         assert_eq!(
             local(&schedule_tz, 2020, 9, 18, 0, 0, 0),
             schedule_iter.next().unwrap()
@@ -343,7 +342,7 @@ mod tests {
         let schedule = Schedule::from_str("*/17 * * * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 1, 1, 0, 0, 17),
             local(&schedule_tz, 2020, 1, 1, 0, 0, 34),
@@ -362,7 +361,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 1 1-4/2 ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
             local(&schedule_tz, 2021, 1, 1, 0, 0, 0),
@@ -379,7 +378,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 10-12/2 * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 1, 1, 10, 0, 0),
             local(&schedule_tz, 2020, 1, 1, 12, 0, 0),
@@ -396,7 +395,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 1-31/10 * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 1, 11, 0, 0, 0),
             local(&schedule_tz, 2020, 1, 21, 0, 0, 0),
@@ -416,7 +415,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 1 January-June/1 *").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 2, 1, 0, 0, 0),
             local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
@@ -435,7 +434,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 1 1 ? 2020-2040/10").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2030, 1, 1, 0, 0, 0),
             local(&schedule_tz, 2040, 1, 1, 0, 0, 0),
@@ -450,7 +449,7 @@ mod tests {
         let schedule = Schedule::from_str("0 */21 * * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 1, 1, 0, 21, 0),
             local(&schedule_tz, 2020, 1, 1, 0, 42, 0),
@@ -471,7 +470,7 @@ mod tests {
         let schedule = Schedule::from_str("0 0 0 1 January-April/2 ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
-        let mut schedule_iter = schedule.after(&dt);
+        let mut schedule_iter = schedule.after(dt);
         let expected_values = [
             local(&schedule_tz, 2020, 3, 1, 0, 0, 0),
             local(&schedule_tz, 2021, 1, 1, 0, 0, 0),
@@ -615,7 +614,7 @@ mod tests {
             let mut actual = vec![rfc3339(&start)];
             actual.extend(
                 schedule
-                    .after(&start)
+                    .after(start)
                     .take(case.expected.len().saturating_sub(1))
                     .map(|dt| rfc3339(&dt)),
             );
@@ -638,7 +637,7 @@ mod tests {
             let mut actual = vec![rfc3339(&last)];
             actual.extend(
                 schedule
-                    .after(&last)
+                    .fire_times(..last.clone())
                     .rev()
                     .take(case.expected.len().saturating_sub(1))
                     .map(|dt| rfc3339(&dt)),
@@ -684,7 +683,7 @@ mod tests {
             utc(2019, 10, 26, 1, 0, 0).with_time_zone(TimeZone::get("Africa/Ceuta").unwrap());
         let end = utc(2019, 10, 28, 1, 0, 0);
         let schedule = Schedule::from_str("0 */15 * * * *").unwrap();
-        let times: Vec<_> = schedule.after(&start).take_while(|t| *t <= end).collect();
+        let times: Vec<_> = schedule.after(start).take_while(|t| *t <= end).collect();
 
         // 48 elapsed hours, four times per hour, with no gaps or duplicates.
         assert_eq!(times.len(), 48 * 4);
@@ -718,5 +717,125 @@ mod tests {
                 "2019-10-27T02:45:00+01:00",
             ]
         );
+    }
+
+    #[test]
+    fn test_fire_times_range_bounds() {
+        let schedule = Schedule::from_str("0 0 * * * *").unwrap();
+        let t = |hour| utc(2021, 6, 15, hour, 0, 0);
+        let hours = |times: Vec<ZonedDateTime>| times.iter().map(|t| t.hour()).collect::<Vec<_>>();
+
+        // `start..end` includes a start that is a fire time and excludes the end.
+        assert_eq!(
+            hours(schedule.fire_times(t(10)..t(13)).collect()),
+            [10, 11, 12]
+        );
+        assert_eq!(
+            hours(schedule.fire_times(t(10)..=t(13)).collect()),
+            [10, 11, 12, 13]
+        );
+        // Iterating from the back yields the same fire times, latest first.
+        assert_eq!(
+            hours(schedule.fire_times(t(10)..t(13)).rev().collect()),
+            [12, 11, 10]
+        );
+        // `..=end` includes the end: the most recent fire time up to and
+        // including it.
+        assert_eq!(schedule.fire_times(..=t(13)).next_back(), Some(t(13)));
+        assert_eq!(schedule.fire_times(..t(13)).next_back(), Some(t(12)));
+        // A pair of bounds can exclude the start.
+        let range = (Bound::Excluded(t(10)), Bound::Included(t(12)));
+        assert_eq!(hours(schedule.fire_times(range).collect()), [11, 12]);
+        // An empty or inverted range has no fire times.
+        assert_eq!(schedule.fire_times(t(10)..t(10)).next(), None);
+        assert_eq!(schedule.fire_times(t(12)..t(10)).next_back(), None);
+    }
+
+    #[test]
+    fn test_fire_times_unbounded() {
+        let schedule = Schedule::from_str("0 0 0 1 1 * 2000-2002").unwrap();
+        let years = |times: Vec<ZonedDateTime>| times.iter().map(|t| t.year()).collect::<Vec<_>>();
+        // A range without bounds yields every fire time, in UTC.
+        let all: Vec<_> = schedule.fire_times(..).collect();
+        assert_eq!(years(all.clone()), [2000, 2001, 2002]);
+        assert!(all.iter().all(|t| t.time_zone() == &TimeZone::UTC));
+        assert_eq!(
+            years(schedule.fire_times(..).rev().collect()),
+            [2002, 2001, 2000]
+        );
+        // A range without an end still has a last fire time.
+        let start = utc(2000, 6, 1, 0, 0, 0);
+        assert_eq!(
+            schedule.fire_times(start..).next_back(),
+            Some(utc(2002, 1, 1, 0, 0, 0))
+        );
+        // Schedules end with 2100.
+        let schedule = Schedule::from_str("0 0 0 1 1 * *").unwrap();
+        assert_eq!(
+            schedule.fire_times(..).next_back(),
+            Some(utc(2100, 1, 1, 0, 0, 0))
+        );
+        assert_eq!(
+            schedule.fire_times(..).next(),
+            Some(utc(1970, 1, 1, 0, 0, 0))
+        );
+    }
+
+    #[test]
+    fn test_fire_times_time_zone() {
+        let schedule = Schedule::from_str("0 0 12 * * *").unwrap();
+        let paris = TimeZone::get("Europe/Paris").unwrap();
+        let start = local(&paris, 2021, 6, 15, 0, 0, 0);
+        let end = utc(2021, 6, 17, 0, 0, 0);
+        // The start of the range decides the time zone: noon in Paris.
+        let times: Vec<_> = schedule
+            .fire_times(start.clone()..end.clone())
+            .map(|t| rfc3339(&t))
+            .collect();
+        assert_eq!(
+            times,
+            ["2021-06-15T12:00:00+02:00", "2021-06-16T12:00:00+02:00"]
+        );
+        // Without a start, the end decides: noon in UTC.
+        let times: Vec<_> = schedule
+            .fire_times(..end)
+            .rev()
+            .take(1)
+            .map(|t| rfc3339(&t))
+            .collect();
+        assert_eq!(times, ["2021-06-16T12:00:00+00:00"]);
+    }
+
+    #[test]
+    fn test_fire_times_within_repeated_hour() {
+        // In Europe/Paris, 02:00 to 03:00 occurred twice on 2021-10-31:
+        // first at +02:00, then at +01:00. Bounds compare instants, so a
+        // range can start in the first pass and end in the second.
+        let paris = TimeZone::get("Europe/Paris").unwrap();
+        let schedule = Schedule::from_str("0 0/20 * * * *").unwrap();
+        let at = |s: &str| {
+            s.parse::<Timestamp>()
+                .unwrap()
+                .to_zoned_datetime(paris.clone())
+        };
+        let start = at("2021-10-31T02:40:00+02:00");
+        let end = at("2021-10-31T02:20:00+01:00");
+        let expected = [
+            "2021-10-31T02:40:00+02:00",
+            "2021-10-31T02:00:00+01:00",
+            "2021-10-31T02:20:00+01:00",
+        ];
+        let forward: Vec<_> = schedule
+            .fire_times(start.clone()..=end.clone())
+            .map(|t| rfc3339(&t))
+            .collect();
+        assert_eq!(forward, expected);
+        let mut backward: Vec<_> = schedule
+            .fire_times(start..=end)
+            .rev()
+            .map(|t| rfc3339(&t))
+            .collect();
+        backward.reverse();
+        assert_eq!(backward, expected);
     }
 }

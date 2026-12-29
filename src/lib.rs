@@ -22,7 +22,7 @@
 //! let schedule = Schedule::from_str(expression).unwrap();
 //! let start = date(2018, 1, 1).to_zoned_datetime(TimeZone::UTC).unwrap();
 //! let fire_times: Vec<String> = schedule
-//!     .after(&start)
+//!     .after(start)
 //!     .take(4)
 //!     .map(|t| t.to_string())
 //!     .collect();
@@ -43,6 +43,7 @@
 /// Error types used by this crate.
 pub mod error;
 
+mod fire_times;
 mod ordinal;
 mod parsing;
 mod schedule;
@@ -50,5 +51,6 @@ mod search;
 mod specifier;
 mod time_unit;
 
-pub use crate::schedule::{OwnedScheduleIterator, Schedule, ScheduleIterator};
+pub use crate::fire_times::{FireTimes, ScheduleIterator};
+pub use crate::schedule::Schedule;
 pub use crate::time_unit::TimeUnitSpec;
