@@ -17,6 +17,7 @@ use cron::{Schedule, TimeUnitSpec};
 use jiff::civil::{date, Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
+use std::ops::Bound;
 use std::str::FromStr;
 
 /// A small deterministic generator (xorshift64*), so no extra dependency is
@@ -213,15 +214,15 @@ fn check_direction(
     forward: bool,
     steps: usize,
 ) {
-    let mut iter = schedule.after(&start);
+    let mut iter = if forward {
+        schedule.after(&start)
+    } else {
+        schedule.before(&start)
+    };
     let mut expected_from = start.datetime();
     let direction = if forward { "next" } else { "prev" };
     for step in 0..steps {
-        let actual = if forward {
-            iter.next()
-        } else {
-            iter.next_back()
-        };
+        let actual = iter.next();
         let expected = if forward {
             reference_next(schedule, expected_from)
         } else {
@@ -281,4 +282,109 @@ fn search_matches_brute_force_reference() {
     }
     // Guard against a generator change that silently skips most expressions.
     assert!(checked > 4500, "only {checked} start points were checked");
+}
+
+/// The local time one second before `t`.
+fn one_second_before(t: DateTime) -> DateTime {
+    t.checked_sub(SignedDuration::from_secs(1)).unwrap()
+}
+
+#[test]
+fn bounded_ranges_match_brute_force_reference_from_both_ends() {
+    let mut rng = Rng(0x5EED_CAFE_F00D_0002);
+    let zone = TimeZone::fixed(Offset::from_seconds(5 * 3600 + 1800).unwrap());
+    let at = |t: DateTime| t.to_zoned_datetime(zone.clone()).unwrap();
+    let mut checked = 0;
+    for _ in 0..1500 {
+        let expression = expression(&mut rng);
+        let Ok(schedule) = Schedule::from_str(&expression) else {
+            continue;
+        };
+        let base_year = if schedule.years().is_all() {
+            rng.range(1975, 2094) as i16
+        } else {
+            let years: Vec<u32> = schedule.years().iter().collect();
+            years[rng.range(0, years.len() as u32 - 1) as usize] as i16
+        };
+        let mut start = date(base_year, 1, 1).at(0, 0, 0, 0)
+            + SignedDuration::from_secs((rng.next() % (365 * 86_400)) as i64);
+        let mut end = start + SignedDuration::from_secs((rng.next() % (3 * 86_400)) as i64);
+        // Half of the time, move each end onto a fire time, so that whether
+        // an end is included matters.
+        if rng.range(0, 1) == 1 {
+            if let Some(t) = reference_next(&schedule, one_second_before(start)) {
+                start = t;
+            }
+        }
+        if rng.range(0, 1) == 1 {
+            if let Some(t) = reference_prev(&schedule, end + SignedDuration::from_secs(1)) {
+                end = t;
+            }
+        }
+        let include_start = rng.range(0, 1) == 1;
+        let include_end = rng.range(0, 1) == 1;
+
+        // Every fire time in the range, from the reference search.
+        // Ranges with too many fire times are skipped, to keep the test fast.
+        let mut expected = Vec::new();
+        let mut from = if include_start {
+            one_second_before(start)
+        } else {
+            start
+        };
+        while let Some(t) = reference_next(&schedule, from) {
+            if t > end || (t == end && !include_end) || expected.len() > 300 {
+                break;
+            }
+            expected.push(t);
+            from = t;
+        }
+        if expected.len() > 300 {
+            continue;
+        }
+
+        let bound = |t: DateTime, included: bool| {
+            if included {
+                Bound::Included(at(t))
+            } else {
+                Bound::Excluded(at(t))
+            }
+        };
+        let range = (bound(start, include_start), bound(end, include_end));
+        let label = format!(
+            "{expression:?} over {range:?}",
+            range = (&range.0, &range.1)
+        );
+        let fire_times = || schedule.fire_times(range.clone());
+
+        let forward: Vec<_> = fire_times().map(|t| t.datetime()).collect();
+        assert_eq!(forward, expected, "forward, {label}");
+
+        let mut backward: Vec<_> = fire_times().rev().map(|t| t.datetime()).collect();
+        backward.reverse();
+        assert_eq!(backward, expected, "backward, {label}");
+
+        // Taking from both ends in a random order meets in the middle,
+        // without skipping or repeating a fire time.
+        let mut iter = fire_times();
+        let (mut front, mut back) = (Vec::new(), Vec::new());
+        loop {
+            let (taken, into) = if rng.range(0, 1) == 1 {
+                (iter.next(), &mut front)
+            } else {
+                (iter.next_back(), &mut back)
+            };
+            match taken {
+                Some(t) => into.push(t.datetime()),
+                None => break,
+            }
+        }
+        assert_eq!(iter.next(), None, "fused, {label}");
+        assert_eq!(iter.next_back(), None, "fused, {label}");
+        back.reverse();
+        front.extend(back);
+        assert_eq!(front, expected, "both ends, {label}");
+        checked += 1;
+    }
+    assert!(checked > 1000, "only {checked} ranges were checked");
 }

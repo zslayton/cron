@@ -1,8 +1,9 @@
 //! Golden-file test for the schedule search.
 //!
 //! Each case below names a cron expression, a time zone and a start instant.
-//! The test computes the next and previous fire times from that start and
-//! compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
+//! The test computes the fire times strictly after that start ("next", from
+//! `Schedule::after`) and strictly before it ("prev", from `Schedule::before`),
+//! and compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
 //!
 //! The fixture records the exact results, including how daylight-saving gaps
 //! and repeated hours are handled, so any change to the search, intended or
@@ -92,7 +93,7 @@ const CASES: &[Case] = &[
         "UTC",
         "2020-12-31T23:59:57Z",
     ),
-    // A start exactly on a fire time: `after` excludes the start itself, in both directions.
+    // A start exactly on a fire time: neither "next" nor "prev" includes the start itself.
     case(
         "start_exactly_on_a_match",
         "0 0 * * * *",
@@ -478,7 +479,7 @@ fn render() -> String {
         writeln!(out, "start: {}", rfc3339(&start)).unwrap();
 
         let next: Vec<_> = schedule.after(&start).take(case.count).collect();
-        let prev: Vec<_> = schedule.after(&start).rev().take(case.count).collect();
+        let prev: Vec<_> = schedule.before(start).take(case.count).collect();
         for (label, times) in [("next", next), ("prev", prev)] {
             if times.is_empty() {
                 writeln!(out, "{label}: none").unwrap();
