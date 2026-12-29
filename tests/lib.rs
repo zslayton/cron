@@ -769,11 +769,11 @@ mod tests {
             schedule.fire_times(start..).next_back(),
             Some(utc(2002, 1, 1, 0, 0, 0))
         );
-        // Schedules end with 2100.
+        // Searches end with 3000.
         let schedule = Schedule::from_str("0 0 0 1 1 * *").unwrap();
         assert_eq!(
             schedule.fire_times(..).next_back(),
-            Some(utc(2100, 1, 1, 0, 0, 0))
+            Some(utc(3000, 1, 1, 0, 0, 0))
         );
         assert_eq!(
             schedule.fire_times(..).next(),
@@ -837,5 +837,32 @@ mod tests {
             .collect();
         backward.reverse();
         assert_eq!(backward, expected);
+    }
+
+    #[test]
+    fn test_year_limits() {
+        // Expressions can name years from 1970 to 2160.
+        assert!(Schedule::from_str("0 0 0 1 1 * 2160").is_ok());
+        assert!(Schedule::from_str("0 0 0 1 1 * 2161").is_err());
+        assert!(Schedule::from_str("0 0 0 1 1 * 1969").is_err());
+        let named = Schedule::from_str("0 0 0 1 1 * 2150/5").unwrap();
+        assert_eq!(named.years().iter().next_back(), Some(2160));
+        assert!(!named.years().is_all());
+
+        // A year field of `*`, or none, covers every year to 3000.
+        for expression in ["0 0 0 1 1 * *", "0 0 0 1 1 *"] {
+            let schedule = Schedule::from_str(expression).unwrap();
+            let years = schedule.years();
+            assert!(years.is_all());
+            assert_eq!(years.count(), 3000 - 1970 + 1);
+            assert!(years.includes(3000) && !years.includes(3001));
+            assert_eq!(years.iter().next(), Some(1970));
+            assert_eq!(years.iter().next_back(), Some(3000));
+            assert!(years.range(2999..).eq([2999, 3000]));
+        }
+        // Naming every year up to 2160 is not the same as `*`.
+        let named_all = Schedule::from_str("0 0 0 1 1 * 1970-2160").unwrap();
+        assert!(!named_all.years().is_all());
+        assert!(!named_all.timeunitspec_eq(&Schedule::from_str("0 0 0 1 1 *").unwrap()));
     }
 }

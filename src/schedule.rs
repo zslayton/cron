@@ -576,10 +576,11 @@ mod test {
 
     #[test]
     fn schedule_is_small_and_needs_no_allocation_to_clone() {
-        // Six fields of one `u64` each, three `u64`s of years, and the
-        // shared source (a pointer and a length).
-        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 3 * 8);
-        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 3 * 8 + 16);
+        // Six fields of one `u64` each, three `u64`s of years plus a word
+        // that tells whether the year field is `*`, and the shared source (a
+        // pointer and a length).
+        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 4 * 8);
+        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 4 * 8 + 16);
         let schedule = Schedule::from_str("0 30 9 * * Mon-Fri").unwrap();
         let clone = schedule.clone();
         assert!(Arc::ptr_eq(&schedule.source, &clone.source));

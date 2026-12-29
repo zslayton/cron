@@ -1,5 +1,5 @@
 use crate::error::*;
-use crate::ordinal::{Bits, Ordinal, OrdinalSet};
+use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
 use phf::phf_map;
 use std::borrow::Cow;
@@ -56,7 +56,7 @@ impl TimeUnitField for DaysOfWeek {
                 ErrorKind::Expression(format!("'{}' is not a valid day of the week.", name)).into()
             })
     }
-    fn ordinals(&self) -> Bits<'_> {
-        self.ordinals.bits()
+    fn ordinals(&self) -> Ordinals<'_> {
+        Ordinals::Bits(self.ordinals.bits())
     }
 }
