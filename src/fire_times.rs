@@ -198,3 +198,46 @@ impl Iterator for ScheduleIterator {
 }
 
 impl FusedIterator for ScheduleIterator {}
+
+/// A point in time that a search can start from: a [`ZonedDateTime`], owned
+/// or borrowed. A borrowed one is cloned, which is cheap.
+///
+/// [`Schedule::after`] and [`Schedule::before`] accept either, so callers
+/// that keep using their date and time can pass a reference:
+///
+/// ```
+/// use cron::Schedule;
+/// use jiff::ZonedDateTime;
+/// use std::str::FromStr;
+///
+/// let schedule = Schedule::from_str("0 0 * * * *").unwrap();
+/// let now = ZonedDateTime::now();
+/// let next = schedule.after(&now).next();
+/// let prev = schedule.before(now).next();
+/// ```
+///
+/// This trait is sealed: it cannot be implemented outside this crate.
+pub trait IntoZonedDateTime: sealed::Sealed {
+    /// Converts `self` into an owned [`ZonedDateTime`].
+    fn into_zoned_date_time(self) -> ZonedDateTime;
+}
+
+impl IntoZonedDateTime for ZonedDateTime {
+    fn into_zoned_date_time(self) -> ZonedDateTime {
+        self
+    }
+}
+
+impl IntoZonedDateTime for &ZonedDateTime {
+    fn into_zoned_date_time(self) -> ZonedDateTime {
+        self.clone()
+    }
+}
+
+mod sealed {
+    use jiff::ZonedDateTime;
+
+    pub trait Sealed {}
+    impl Sealed for ZonedDateTime {}
+    impl Sealed for &ZonedDateTime {}
+}

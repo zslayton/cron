@@ -215,9 +215,9 @@ fn check_direction(
     steps: usize,
 ) {
     let mut iter = if forward {
-        schedule.after(start.clone())
+        schedule.after(&start)
     } else {
-        schedule.before(start.clone())
+        schedule.before(&start)
     };
     let mut expected_from = start.datetime();
     let direction = if forward { "next" } else { "prev" };

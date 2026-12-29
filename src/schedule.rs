@@ -11,7 +11,7 @@ use serde::{
     Deserialize, Serialize, Serializer,
 };
 
-use crate::fire_times::{FireTimes, ScheduleIterator};
+use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 use crate::ordinal::*;
 use crate::search::Direction;
 use crate::time_unit::*;
@@ -40,24 +40,34 @@ impl Schedule {
     }
 
     /// Returns an iterator over the fire times strictly after `after`, in
-    /// chronological order and in the time zone of `after`. The iterator
-    /// owns a copy of the schedule.
+    /// chronological order and in the time zone of `after`. `after` can be a
+    /// [`ZonedDateTime`] or a reference to one. The iterator owns a copy of
+    /// the schedule.
     ///
     /// For only the next fire time, call [`next`](Iterator::next) on it:
     /// `schedule.after(t).next()`.
-    pub fn after(&self, after: ZonedDateTime) -> ScheduleIterator {
-        ScheduleIterator::new(self.clone(), after, Direction::Forward)
+    pub fn after(&self, after: impl IntoZonedDateTime) -> ScheduleIterator {
+        ScheduleIterator::new(
+            self.clone(),
+            after.into_zoned_date_time(),
+            Direction::Forward,
+        )
     }
 
     /// Returns an iterator over the fire times strictly before `before`,
-    /// latest first, in the time zone of `before`. The iterator owns a copy
-    /// of the schedule.
+    /// latest first, in the time zone of `before`. `before` can be a
+    /// [`ZonedDateTime`] or a reference to one. The iterator owns a copy of
+    /// the schedule.
     ///
     /// For only the most recent fire time, call [`next`](Iterator::next) on
     /// it: `schedule.before(t).next()`. To include `before` itself if it is
     /// a fire time, use `schedule.fire_times(..=before).rev()`.
-    pub fn before(&self, before: ZonedDateTime) -> ScheduleIterator {
-        ScheduleIterator::new(self.clone(), before, Direction::Backward)
+    pub fn before(&self, before: impl IntoZonedDateTime) -> ScheduleIterator {
+        ScheduleIterator::new(
+            self.clone(),
+            before.into_zoned_date_time(),
+            Direction::Backward,
+        )
     }
 
     /// Returns an iterator over the fire times within `range`, which can be
@@ -69,6 +79,9 @@ impl Schedule {
     /// such as `(Bound::Excluded(start), Bound::Unbounded)`. Bounds compare
     /// instants, so a range can start in one pass through a repeated hour
     /// and end in the other.
+    ///
+    /// The bounds can be [`ZonedDateTime`]s or references to them, as in
+    /// `&start..&end`.
     ///
     /// Fire times are given in the time zone of the start of the range, or
     /// of its end if it has no start, or in UTC if it has neither.
@@ -377,11 +390,11 @@ mod test {
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
 
-        let next2 = schedule.after(next.clone().unwrap()).next();
+        let next2 = schedule.after(next.as_ref().unwrap()).next();
         println!("NEXT2 AFTER for {} {:?}", expression, next2);
         assert!(next2.is_some());
 
-        let prev = schedule.before(next2.clone().unwrap()).next();
+        let prev = schedule.before(next2.as_ref().unwrap()).next();
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
         assert_eq!(prev, next);
@@ -389,7 +402,7 @@ mod test {
         let prev2 = schedule
             .before(
                 next2
-                    .clone()
+                    .as_ref()
                     .unwrap()
                     .checked_add(SignedDuration::from_nanos(100))
                     .unwrap(),
@@ -480,7 +493,7 @@ mod test {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
         let now = now_utc();
-        let prev: Vec<_> = schedule.fire_times(..now.clone()).rev().take(3).collect();
+        let prev: Vec<_> = schedule.fire_times(..&now).rev().take(3).collect();
         assert_eq!(prev.len(), 3);
         assert!(prev[0] < now && prev[1] < prev[0] && prev[2] < prev[1]);
     }
@@ -540,7 +553,7 @@ mod test {
             .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
         let schedule = Schedule::from_str("* * * * * Sat,Sun *").unwrap();
-        let next = schedule.after(dt.clone()).next().unwrap();
+        let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
     }
 
@@ -553,7 +566,7 @@ mod test {
             .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
         let schedule = Schedule::from_str("* * * * * Sat,Sun *").unwrap();
-        let prev = schedule.before(dt.clone()).nth(1).unwrap();
+        let prev = schedule.before(&dt).nth(1).unwrap();
         assert!(prev < dt); // test is ensuring line above does not panic
     }
 
@@ -564,7 +577,7 @@ mod test {
             .unwrap()
             .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(8)));
         let schedule = Schedule::from_str("0 0 0 * * * 2100").unwrap();
-        let next = schedule.after(dt.clone()).next().unwrap();
+        let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
     }
 

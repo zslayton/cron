@@ -40,8 +40,8 @@ Other ways to query a schedule:
 
 ```rust
 // The next fire time strictly after `t`, and the most recent one strictly before it.
-let next = schedule.after(t.clone()).next();
-let prev = schedule.before(t.clone()).next();
+let next = schedule.after(&t).next();
+let prev = schedule.before(&t).next();
 
 // Fire times within a range, which can be iterated from either end.
 // `start..end` includes `start` and excludes `end`; `..=end` includes `end`.

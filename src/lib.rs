@@ -51,6 +51,6 @@ mod search;
 mod specifier;
 mod time_unit;
 
-pub use crate::fire_times::{FireTimes, ScheduleIterator};
+pub use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 pub use crate::schedule::Schedule;
 pub use crate::time_unit::TimeUnitSpec;

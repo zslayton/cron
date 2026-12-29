@@ -307,10 +307,10 @@ mod tests {
     fn test_first_ordinals_not_in_set_2() {
         let schedule_1 = "00 00 23 * * * *".parse::<Schedule>().unwrap();
         let start_time = utc(2018, 11, 15, 22, 30, 0);
-        let next_time_1 = schedule_1.after(start_time.clone()).next().unwrap();
+        let next_time_1 = schedule_1.after(&start_time).next().unwrap();
 
         let schedule_2 = "00 00 * * * * *".parse::<Schedule>().unwrap();
-        let next_time_2 = schedule_2.after(start_time.clone()).next().unwrap();
+        let next_time_2 = schedule_2.after(&start_time).next().unwrap();
         assert_eq!(next_time_1, next_time_2);
     }
 
@@ -638,7 +638,7 @@ mod tests {
             let mut actual = vec![rfc3339(&last)];
             actual.extend(
                 schedule
-                    .before(last.clone())
+                    .before(&last)
                     .take(case.expected.len().saturating_sub(1))
                     .map(|dt| rfc3339(&dt)),
             );
@@ -789,7 +789,7 @@ mod tests {
         let end = utc(2021, 6, 17, 0, 0, 0);
         // The start of the range decides the time zone: noon in Paris.
         let times: Vec<_> = schedule
-            .fire_times(start.clone()..end.clone())
+            .fire_times(&start..&end)
             .map(|t| rfc3339(&t))
             .collect();
         assert_eq!(
@@ -826,7 +826,7 @@ mod tests {
             "2021-10-31T02:20:00+01:00",
         ];
         let forward: Vec<_> = schedule
-            .fire_times(start.clone()..=end.clone())
+            .fire_times(&start..=&end)
             .map(|t| rfc3339(&t))
             .collect();
         assert_eq!(forward, expected);

@@ -478,7 +478,7 @@ fn render() -> String {
         writeln!(out, "zone: {}", case.zone).unwrap();
         writeln!(out, "start: {}", rfc3339(&start)).unwrap();
 
-        let next: Vec<_> = schedule.after(start.clone()).take(case.count).collect();
+        let next: Vec<_> = schedule.after(&start).take(case.count).collect();
         let prev: Vec<_> = schedule.before(start).take(case.count).collect();
         for (label, times) in [("next", next), ("prev", prev)] {
             if times.is_empty() {
