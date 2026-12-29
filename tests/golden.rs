@@ -2,10 +2,8 @@
 //!
 //! Each case below names a cron expression, a time zone and a start instant.
 //! The test computes the fire times strictly after that start ("next", from
-//! `Schedule::after`) and strictly before it ("prev", from
-//! `Schedule::fire_times(..start)` iterated from the back), and compares them,
-//! as RFC 3339 text, with `tests/golden/schedules.txt`. It also checks that
-//! `next_after` and `prev_before`, applied repeatedly, give the same results.
+//! `Schedule::after`) and strictly before it ("prev", from `Schedule::before`),
+//! and compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
 //!
 //! The fixture records the exact results, including how daylight-saving gaps
 //! and repeated hours are handled, so any change to the search, intended or
@@ -443,17 +441,6 @@ fn rfc3339(t: &ZonedDateTime) -> String {
     )
 }
 
-/// Up to `count` results of applying `step` repeatedly, starting from `start`.
-fn successors(
-    start: &ZonedDateTime,
-    count: usize,
-    step: impl Fn(&ZonedDateTime) -> Option<ZonedDateTime>,
-) -> Vec<ZonedDateTime> {
-    std::iter::successors(step(start), |t| step(t))
-        .take(count)
-        .collect()
-}
-
 /// Formats every case's results in the fixture's text format.
 fn render() -> String {
     let mut out = String::new();
@@ -492,23 +479,7 @@ fn render() -> String {
         writeln!(out, "start: {}", rfc3339(&start)).unwrap();
 
         let next: Vec<_> = schedule.after(start.clone()).take(case.count).collect();
-        let prev: Vec<_> = schedule
-            .fire_times(..start.clone())
-            .rev()
-            .take(case.count)
-            .collect();
-        assert_eq!(
-            next,
-            successors(&start, case.count, |t| schedule.next_after(t)),
-            "case {}: `next_after` disagrees with `after`",
-            case.name
-        );
-        assert_eq!(
-            prev,
-            successors(&start, case.count, |t| schedule.prev_before(t)),
-            "case {}: `prev_before` disagrees with `fire_times`",
-            case.name
-        );
+        let prev: Vec<_> = schedule.before(start).take(case.count).collect();
         for (label, times) in [("next", next), ("prev", prev)] {
             if times.is_empty() {
                 writeln!(out, "{label}: none").unwrap();

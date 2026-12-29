@@ -83,7 +83,7 @@ impl FireTimes {
 
     /// Takes the nearest fire time from one end, if it is still within the
     /// other end, and moves that end past it.
-    fn take(&mut self, direction: Direction) -> Option<ZonedDateTime> {
+    fn take_from(&mut self, direction: Direction) -> Option<ZonedDateTime> {
         if self.done {
             return None;
         }
@@ -148,32 +148,43 @@ impl Iterator for FireTimes {
     type Item = ZonedDateTime;
 
     fn next(&mut self) -> Option<ZonedDateTime> {
-        self.take(Direction::Forward)
+        self.take_from(Direction::Forward)
     }
 }
 
 impl DoubleEndedIterator for FireTimes {
     fn next_back(&mut self) -> Option<ZonedDateTime> {
-        self.take(Direction::Backward)
+        self.take_from(Direction::Backward)
     }
 }
 
 impl FusedIterator for FireTimes {}
 
-/// The fire times of a [`Schedule`] after a starting time, in chronological
-/// order. See [`Schedule::after`] and [`Schedule::upcoming`].
+/// The fire times of a [`Schedule`] strictly after or strictly before a point
+/// in time, nearest first. See [`Schedule::after`], [`Schedule::before`] and
+/// [`Schedule::upcoming`].
 ///
-/// This iterator only goes forward. For fire times before a point in time,
-/// iterate a [`FireTimes`] from the back: `schedule.fire_times(..t).rev()`.
+/// This iterator goes one way only. For fire times within a range, iterated
+/// from either end, use [`Schedule::fire_times`].
 #[derive(Clone, Debug)]
 pub struct ScheduleIterator {
     fire_times: FireTimes,
+    direction: Direction,
 }
 
 impl ScheduleIterator {
-    pub(crate) fn new(schedule: Schedule, after: ZonedDateTime) -> ScheduleIterator {
+    pub(crate) fn new(
+        schedule: Schedule,
+        from: ZonedDateTime,
+        direction: Direction,
+    ) -> ScheduleIterator {
+        let range = match direction {
+            Direction::Forward => (Bound::Excluded(from), Bound::Unbounded),
+            Direction::Backward => (Bound::Unbounded, Bound::Excluded(from)),
+        };
         ScheduleIterator {
-            fire_times: FireTimes::new(schedule, (Bound::Excluded(after), Bound::Unbounded)),
+            fire_times: FireTimes::new(schedule, range),
+            direction,
         }
     }
 }
@@ -182,7 +193,7 @@ impl Iterator for ScheduleIterator {
     type Item = ZonedDateTime;
 
     fn next(&mut self) -> Option<ZonedDateTime> {
-        self.fire_times.next()
+        self.fire_times.take_from(self.direction)
     }
 }
 

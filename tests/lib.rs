@@ -78,7 +78,7 @@ mod tests {
         let mut date = now_utc();
         println!("Fire times for {}:", expression);
         for _ in 0..20 {
-            date = schedule.next_after(&date).expect("No further dates!");
+            date = schedule.after(date).next().expect("No further dates!");
             println!("-> {}", date);
         }
     }
@@ -127,7 +127,8 @@ mod tests {
         let expression = "1 2 3 4 10 Fri";
         let schedule = Schedule::from_str(expression).unwrap();
         let prev = schedule
-            .prev_before(&now_utc())
+            .before(now_utc())
+            .next()
             .expect("There was no previous fire time.");
         println!("Previous fire time: {}", rfc3339(&prev));
     }
@@ -637,8 +638,7 @@ mod tests {
             let mut actual = vec![rfc3339(&last)];
             actual.extend(
                 schedule
-                    .fire_times(..last.clone())
-                    .rev()
+                    .before(last.clone())
                     .take(case.expected.len().saturating_sub(1))
                     .map(|dt| rfc3339(&dt)),
             );

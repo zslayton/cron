@@ -33,20 +33,6 @@ impl Schedule {
         Schedule { source, fields }
     }
 
-    /// The first fire time strictly after `after`, in the time zone of
-    /// `after`, or `None` if there is none before the end of 2100.
-    ///
-    /// Unlike [`after`](Self::after), this does not copy the schedule.
-    pub fn next_after(&self, after: &ZonedDateTime) -> Option<ZonedDateTime> {
-        self.search(after, Direction::Forward)
-    }
-
-    /// The last fire time strictly before `before`, in the time zone of
-    /// `before`, or `None` if there is none since the start of 1970.
-    pub fn prev_before(&self, before: &ZonedDateTime) -> Option<ZonedDateTime> {
-        self.search(before, Direction::Backward)
-    }
-
     /// Returns an iterator over the fire times strictly after the current
     /// time, in `time_zone`.
     pub fn upcoming(&self, time_zone: TimeZone) -> ScheduleIterator {
@@ -54,12 +40,24 @@ impl Schedule {
     }
 
     /// Returns an iterator over the fire times strictly after `after`, in
-    /// the time zone of `after`.
+    /// chronological order and in the time zone of `after`. The iterator
+    /// owns a copy of the schedule.
     ///
-    /// The iterator owns a copy of the schedule. To find only the next fire
-    /// time, [`next_after`](Self::next_after) avoids that copy.
+    /// For only the next fire time, call [`next`](Iterator::next) on it:
+    /// `schedule.after(t).next()`.
     pub fn after(&self, after: ZonedDateTime) -> ScheduleIterator {
-        ScheduleIterator::new(self.clone(), after)
+        ScheduleIterator::new(self.clone(), after, Direction::Forward)
+    }
+
+    /// Returns an iterator over the fire times strictly before `before`,
+    /// latest first, in the time zone of `before`. The iterator owns a copy
+    /// of the schedule.
+    ///
+    /// For only the most recent fire time, call [`next`](Iterator::next) on
+    /// it: `schedule.before(t).next()`. To include `before` itself if it is
+    /// a fire time, use `schedule.fire_times(..=before).rev()`.
+    pub fn before(&self, before: ZonedDateTime) -> ScheduleIterator {
+        ScheduleIterator::new(self.clone(), before, Direction::Backward)
     }
 
     /// Returns an iterator over the fire times within `range`, which can be
@@ -371,37 +369,39 @@ mod test {
     }
 
     #[test]
-    fn test_next_and_prev_before() {
+    fn test_after_and_before() {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
 
-        let next = schedule.next_after(&now_utc());
+        let next = schedule.after(now_utc()).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
 
-        let next2 = schedule.next_after(next.as_ref().unwrap());
+        let next2 = schedule.after(next.clone().unwrap()).next();
         println!("NEXT2 AFTER for {} {:?}", expression, next2);
         assert!(next2.is_some());
 
-        let prev = schedule.prev_before(next2.as_ref().unwrap());
+        let prev = schedule.before(next2.clone().unwrap()).next();
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
         assert_eq!(prev, next);
 
-        let prev2 = schedule.prev_before(
-            &next2
-                .clone()
-                .unwrap()
-                .checked_add(SignedDuration::from_nanos(100))
-                .unwrap(),
-        );
+        let prev2 = schedule
+            .before(
+                next2
+                    .clone()
+                    .unwrap()
+                    .checked_add(SignedDuration::from_nanos(100))
+                    .unwrap(),
+            )
+            .next();
         println!("PREV2 FROM for {} {:?}", expression, prev2);
         assert!(prev2.is_some());
         assert_eq!(prev2, next2);
     }
 
     #[test]
-    fn test_next_after_past_date_next_year() {
+    fn test_after_past_date_next_year() {
         // Schedule after 2021-10-27
         let starting_point = utc(2021, 10, 27, 0, 0, 0);
 
@@ -409,13 +409,13 @@ mod test {
         // the month and day in `starting_point`.
         let expression = "0 5 17 1 6 ? 2022".to_string();
         let schedule = Schedule::from_str(&expression).unwrap();
-        let next = schedule.next_after(&starting_point);
+        let next = schedule.after(starting_point).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
     }
 
     #[test]
-    fn test_prev_before_future_date_previous_year() {
+    fn test_before_future_date_previous_year() {
         // Schedule before 2022-06-01
         let starting_point = utc(2022, 6, 1, 0, 0, 0);
 
@@ -423,38 +423,38 @@ mod test {
         // the month and day in `starting_point`.
         let expression = "0 5 17 27 10 ? 2021".to_string();
         let schedule = Schedule::from_str(&expression).unwrap();
-        let prev = schedule.prev_before(&starting_point);
+        let prev = schedule.before(starting_point).next();
         assert_eq!(prev, Some(utc(2021, 10, 27, 17, 5, 0)));
 
         // The last fire time of an earlier year must not be bounded by the
         // starting month, day and time either.
         let schedule = Schedule::from_str("0 0 12 * * * 2020").unwrap();
         let starting_point = utc(2027, 5, 9, 18, 28, 50);
-        let prev = schedule.prev_before(&starting_point);
+        let prev = schedule.before(starting_point).next();
         assert_eq!(prev, Some(utc(2020, 12, 31, 12, 0, 0)));
 
         // An earlier year must not be skipped when the starting month is not
         // part of the schedule.
         let schedule = Schedule::from_str("0 0 0 1 May,Aug-Dec * 1970/10").unwrap();
         let starting_point = utc(2025, 1, 31, 1, 1, 36);
-        let prev = schedule.prev_before(&starting_point);
+        let prev = schedule.before(starting_point).next();
         assert_eq!(prev, Some(utc(2020, 12, 1, 0, 0, 0)));
     }
 
     #[test]
-    fn test_prev_before() {
+    fn test_before() {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
-        let prev = schedule.prev_before(&now_utc());
+        let prev = schedule.before(now_utc()).next();
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
     }
 
     #[test]
-    fn test_next_after() {
+    fn test_after() {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
-        let next = schedule.next_after(&now_utc());
+        let next = schedule.after(now_utc()).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
     }
@@ -553,7 +553,7 @@ mod test {
             .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
         let schedule = Schedule::from_str("* * * * * Sat,Sun *").unwrap();
-        let prev = schedule.fire_times(..dt.clone()).rev().nth(1).unwrap();
+        let prev = schedule.before(dt.clone()).nth(1).unwrap();
         assert!(prev < dt); // test is ensuring line above does not panic
     }
 

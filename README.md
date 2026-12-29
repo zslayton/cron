@@ -39,9 +39,9 @@ example `schedule.upcoming(TimeZone::system())`.
 Other ways to query a schedule:
 
 ```rust
-// The next fire time strictly after `t`, and the last one strictly before it.
-let next = schedule.next_after(&t);
-let prev = schedule.prev_before(&t);
+// The next fire time strictly after `t`, and the most recent one strictly before it.
+let next = schedule.after(t.clone()).next();
+let prev = schedule.before(t.clone()).next();
 
 // Fire times within a range, which can be iterated from either end.
 // `start..end` includes `start` and excludes `end`; `..=end` includes `end`.
@@ -93,7 +93,8 @@ For example, with `chrono_tz`:
 let tz = chrono_tz::Europe::Berlin;
 let now = Utc::now().with_timezone(&tz);
 let next = schedule
-    .next_after(&to_jiff(&now, TimeZone::get(tz.name())?))
+    .after(to_jiff(&now, TimeZone::get(tz.name())?))
+    .next()
     .map(|t| to_chrono(&t).with_timezone(&tz));
 ```
 

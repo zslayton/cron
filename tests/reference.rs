@@ -214,10 +214,10 @@ fn check_direction(
     forward: bool,
     steps: usize,
 ) {
-    let mut iter: Box<dyn Iterator<Item = ZonedDateTime>> = if forward {
-        Box::new(schedule.after(start.clone()))
+    let mut iter = if forward {
+        schedule.after(start.clone())
     } else {
-        Box::new(schedule.fire_times(..start.clone()).rev())
+        schedule.before(start.clone())
     };
     let mut expected_from = start.datetime();
     let direction = if forward { "next" } else { "prev" };
