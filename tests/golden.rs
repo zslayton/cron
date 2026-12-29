@@ -21,9 +21,9 @@
 //! which tz database version is installed, cases use past dates, or future
 //! dates only in zones whose rules have been stable for decades.
 
-use chrono::{DateTime, Offset};
-use chrono_tz::Tz;
 use cron::Schedule;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -419,6 +419,27 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/schedules.txt")
 }
 
+/// Formats a date and time as RFC 3339 with its UTC offset, as in
+/// `2021-10-31T02:30:00+01:00`. UTC is written `+00:00`, and a fraction of a
+/// second is written in groups of three digits (`.500`, not `.5`).
+fn rfc3339(t: &ZonedDateTime) -> String {
+    let nanos = t.subsec_nanosecond();
+    let fraction = if nanos == 0 {
+        String::new()
+    } else if nanos % 1_000_000 == 0 {
+        format!(".{:03}", nanos / 1_000_000)
+    } else if nanos % 1_000 == 0 {
+        format!(".{:06}", nanos / 1_000)
+    } else {
+        format!(".{nanos:09}")
+    };
+    format!(
+        "{}{fraction}{}",
+        t.strftime("%Y-%m-%dT%H:%M:%S"),
+        t.strftime("%:z")
+    )
+}
+
 /// Formats every case's results in the fixture's text format.
 fn render() -> String {
     let mut out = String::new();
@@ -430,18 +451,21 @@ fn render() -> String {
     )
     .unwrap();
     for case in CASES {
-        let tz: Tz = case.zone.parse().unwrap();
+        let tz = TimeZone::get(case.zone).unwrap_or_else(|e| panic!("case {}: {e}", case.name));
         let schedule = Schedule::from_str(case.expression)
             .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let parsed = DateTime::parse_from_rfc3339(case.start)
-            .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let start = parsed.with_timezone(&tz);
+        let start = case
+            .start
+            .parse::<Timestamp>()
+            .unwrap_or_else(|e| panic!("case {}: {e}", case.name))
+            .to_zoned_datetime(tz);
         // The offset written in the case must be the zone's offset at that
         // instant. Otherwise the local time is not the one the comment
         // describes, for example the wrong pass through a repeated hour.
+        let written = case.start.replace('Z', "+00:00");
         assert_eq!(
-            start.offset().fix(),
-            *parsed.offset(),
+            rfc3339(&start),
+            written,
             "case {}: start offset does not match {} at that instant",
             case.name,
             case.zone
@@ -451,7 +475,7 @@ fn render() -> String {
         writeln!(out, "== {}", case.name).unwrap();
         writeln!(out, "expression: {}", case.expression).unwrap();
         writeln!(out, "zone: {}", case.zone).unwrap();
-        writeln!(out, "start: {}", start.to_rfc3339()).unwrap();
+        writeln!(out, "start: {}", rfc3339(&start)).unwrap();
 
         let next: Vec<_> = schedule.after(&start).take(case.count).collect();
         let prev: Vec<_> = schedule.after(&start).rev().take(case.count).collect();
@@ -460,7 +484,7 @@ fn render() -> String {
                 writeln!(out, "{label}: none").unwrap();
             }
             for t in times {
-                writeln!(out, "{label}: {}", t.to_rfc3339()).unwrap();
+                writeln!(out, "{label}: {}", rfc3339(&t)).unwrap();
             }
         }
     }

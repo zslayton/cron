@@ -1,34 +1,88 @@
 # cron [![Rust](https://github.com/zslayton/cron/workflows/Rust/badge.svg)](https://github.com/zslayton/cron/actions) [![](https://img.shields.io/crates/v/cron.svg)](https://crates.io/crates/cron) [![](https://docs.rs/cron/badge.svg)](https://docs.rs/cron)
-A cron expression parser. Requires Rust 1.87 or newer.
+A cron expression parser, built on [jiff](https://docs.rs/jiff). Requires Rust 1.87 or newer.
 
 ```rust
 use cron::Schedule;
-use chrono::Utc;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
 use std::str::FromStr;
 
 fn main() {
   //               sec  min   hour   day of month   month   day of week   year
   let expression = "0   30   9,12,15     1,15       May-Aug  Mon,Wed,Fri  2018/2";
   let schedule = Schedule::from_str(expression).unwrap();
-  println!("Upcoming fire times:");
-  for datetime in schedule.upcoming(Utc).take(10) {
-    println!("-> {}", datetime);
+  let start = date(2018, 1, 1).to_zoned_datetime(TimeZone::UTC).unwrap();
+  println!("Fire times after {start}:");
+  for datetime in schedule.after(&start).take(10) {
+    println!("-> {datetime}");
   }
 }
 
 /*
-Upcoming fire times:
--> 2018-06-01 09:30:00 UTC
--> 2018-06-01 12:30:00 UTC
--> 2018-06-01 15:30:00 UTC
--> 2018-06-15 09:30:00 UTC
--> 2018-06-15 12:30:00 UTC
--> 2018-06-15 15:30:00 UTC
--> 2018-08-01 09:30:00 UTC
--> 2018-08-01 12:30:00 UTC
--> 2018-08-01 15:30:00 UTC
--> 2018-08-15 09:30:00 UTC
+Fire times after 2018-01-01T00:00:00+00:00[UTC]:
+-> 2018-06-01T09:30:00+00:00[UTC]
+-> 2018-06-01T12:30:00+00:00[UTC]
+-> 2018-06-01T15:30:00+00:00[UTC]
+-> 2018-06-15T09:30:00+00:00[UTC]
+-> 2018-06-15T12:30:00+00:00[UTC]
+-> 2018-06-15T15:30:00+00:00[UTC]
+-> 2018-08-01T09:30:00+00:00[UTC]
+-> 2018-08-01T12:30:00+00:00[UTC]
+-> 2018-08-01T15:30:00+00:00[UTC]
+-> 2018-08-15T09:30:00+00:00[UTC]
 */
+```
+
+To start from the current time, use `schedule.upcoming(time_zone)`, for
+example `schedule.upcoming(TimeZone::system())`.
+
+A schedule is evaluated in the time zone of the starting time: `0 30 9 * * *`
+fires at 09:30 local time there. When clocks go forward, fire times in the
+skipped period do not occur. When clocks go back, fire times in the repeated
+period occur once in each pass.
+
+## Using cron with chrono
+
+Versions 0.17 and earlier used [chrono](https://docs.rs/chrono). Since 0.18,
+schedules take and return `jiff::ZonedDateTime`. Code that works with chrono
+types can convert at the boundary:
+
+```rust
+use chrono::{DateTime, Utc};
+use jiff::{tz::TimeZone, Timestamp, ZonedDateTime};
+
+/// Converts a chrono date and time to the same instant in `time_zone`.
+fn to_jiff<Tz: chrono::TimeZone>(t: &DateTime<Tz>, time_zone: TimeZone) -> ZonedDateTime {
+    Timestamp::new(t.timestamp(), t.timestamp_subsec_nanos() as i32)
+        .expect("not a leap second, and within jiff's range")
+        .to_zoned_datetime(time_zone)
+}
+
+/// Converts a jiff date and time to the same instant in UTC.
+fn to_chrono(t: &ZonedDateTime) -> DateTime<Utc> {
+    DateTime::from_timestamp(t.timestamp().as_second(), t.subsec_nanosecond() as u32)
+        .expect("within chrono's range")
+}
+```
+
+The time zone passed to `to_jiff` decides the local times the schedule matches:
+
+| chrono time zone | jiff time zone |
+|---|---|
+| `chrono::Utc` | `TimeZone::UTC` |
+| `chrono::FixedOffset` | `TimeZone::fixed(jiff::tz::Offset::from_seconds(offset.local_minus_utc())?)` |
+| `chrono_tz::Tz` | `TimeZone::get(tz.name())?` |
+| `chrono::Local` | `TimeZone::system()` |
+
+For example, with `chrono_tz`:
+
+```rust
+let tz = chrono_tz::Europe::Berlin;
+let now = Utc::now().with_timezone(&tz);
+let next = schedule
+    .after(&to_jiff(&now, TimeZone::get(tz.name())?))
+    .next()
+    .map(|t| to_chrono(&t).with_timezone(&tz));
 ```
 
 ## License

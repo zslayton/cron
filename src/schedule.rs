@@ -1,5 +1,5 @@
-use chrono::offset::TimeZone;
-use chrono::{DateTime, Datelike, Timelike, Utc};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
 #[cfg(feature = "serde")]
@@ -32,58 +32,50 @@ impl Schedule {
     }
 
     /// The first fire time strictly after `after`.
-    fn next_after<Z>(&self, after: &DateTime<Z>) -> Option<DateTime<Z>>
-    where
-        Z: TimeZone,
-    {
+    fn next_after(&self, after: &ZonedDateTime) -> Option<ZonedDateTime> {
         self.search(after, Direction::Forward)
     }
 
     /// The last fire time strictly before `before`.
-    fn prev_from<Z>(&self, before: &DateTime<Z>) -> Option<DateTime<Z>>
-    where
-        Z: TimeZone,
-    {
+    fn prev_from(&self, before: &ZonedDateTime) -> Option<ZonedDateTime> {
         self.search(before, Direction::Backward)
     }
 
-    /// Provides an iterator which will return each DateTime that matches the schedule starting with
-    /// the current time if applicable.
-    pub fn upcoming<Z>(&self, timezone: Z) -> ScheduleIterator<'_, Z>
-    where
-        Z: TimeZone,
-    {
-        self.after(&timezone.from_utc_datetime(&Utc::now().naive_utc()))
+    /// Returns an iterator over the fire times after the current time, in
+    /// `time_zone`.
+    pub fn upcoming(&self, time_zone: TimeZone) -> ScheduleIterator<'_> {
+        self.after(&Timestamp::now().to_zoned_datetime(time_zone))
     }
 
-    /// The same, but with an iterator with a static ownership
-    pub fn upcoming_owned<Z: TimeZone>(&self, timezone: Z) -> OwnedScheduleIterator<Z> {
-        self.after_owned(timezone.from_utc_datetime(&Utc::now().naive_utc()))
+    /// Like [`upcoming`](Self::upcoming), but the iterator owns a copy of the
+    /// schedule.
+    pub fn upcoming_owned(&self, time_zone: TimeZone) -> OwnedScheduleIterator {
+        self.after_owned(Timestamp::now().to_zoned_datetime(time_zone))
     }
 
-    /// Like the `upcoming` method, but allows you to specify a start time other than the present.
-    pub fn after<Z>(&self, after: &DateTime<Z>) -> ScheduleIterator<'_, Z>
-    where
-        Z: TimeZone,
-    {
+    /// Returns an iterator over the fire times after `after`, in the time
+    /// zone of `after`.
+    pub fn after(&self, after: &ZonedDateTime) -> ScheduleIterator<'_> {
         ScheduleIterator::new(self, after)
     }
 
-    /// The same, but with a static ownership.
-    pub fn after_owned<Z: TimeZone>(&self, after: DateTime<Z>) -> OwnedScheduleIterator<Z> {
+    /// Like [`after`](Self::after), but the iterator owns a copy of the
+    /// schedule.
+    pub fn after_owned(&self, after: ZonedDateTime) -> OwnedScheduleIterator {
         OwnedScheduleIterator::new(self.clone(), after)
     }
 
-    pub fn includes<Z>(&self, date_time: DateTime<Z>) -> bool
-    where
-        Z: TimeZone,
-    {
-        self.fields.years.includes(date_time.year() as Ordinal)
+    /// Whether `date_time` is a fire time of this schedule, judged by its
+    /// local date and time in its own time zone. Any fraction of a second is
+    /// ignored.
+    pub fn includes(&self, date_time: &ZonedDateTime) -> bool {
+        let year = date_time.year();
+        self.fields.years.includes(year as Ordinal)
             && self.fields.months.includes(date_time.month() as Ordinal)
             && self
                 .fields
                 .days_of_week
-                .includes(date_time.weekday().number_from_sunday())
+                .includes(date_time.weekday().to_sunday_one_offset() as Ordinal)
             && self
                 .fields
                 .days_of_month
@@ -183,20 +175,15 @@ impl ScheduleFields {
     }
 }
 
-pub struct ScheduleIterator<'a, Z>
-where
-    Z: TimeZone,
-{
+/// An iterator over the fire times of a [`Schedule`] after a starting time.
+/// See [`Schedule::after`].
+pub struct ScheduleIterator<'a> {
     schedule: &'a Schedule,
-    previous_datetime: Option<DateTime<Z>>,
+    previous_datetime: Option<ZonedDateTime>,
 }
-//TODO: Cutoff datetime?
 
-impl<'a, Z> ScheduleIterator<'a, Z>
-where
-    Z: TimeZone,
-{
-    fn new(schedule: &'a Schedule, starting_datetime: &DateTime<Z>) -> Self {
+impl<'a> ScheduleIterator<'a> {
+    fn new(schedule: &'a Schedule, starting_datetime: &ZonedDateTime) -> Self {
         ScheduleIterator {
             schedule,
             previous_datetime: Some(starting_datetime.clone()),
@@ -204,13 +191,10 @@ where
     }
 }
 
-impl<Z> Iterator for ScheduleIterator<'_, Z>
-where
-    Z: TimeZone,
-{
-    type Item = DateTime<Z>;
+impl Iterator for ScheduleIterator<'_> {
+    type Item = ZonedDateTime;
 
-    fn next(&mut self) -> Option<DateTime<Z>> {
+    fn next(&mut self) -> Option<ZonedDateTime> {
         let previous = self.previous_datetime.take()?;
 
         let next = self.schedule.next_after(&previous)?;
@@ -219,10 +203,7 @@ where
     }
 }
 
-impl<Z> DoubleEndedIterator for ScheduleIterator<'_, Z>
-where
-    Z: TimeZone,
-{
+impl DoubleEndedIterator for ScheduleIterator<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
         let previous = self.previous_datetime.take()?;
 
@@ -232,20 +213,15 @@ where
     }
 }
 
-/// A `ScheduleIterator` with a static lifetime.
-pub struct OwnedScheduleIterator<Z>
-where
-    Z: TimeZone,
-{
+/// A [`ScheduleIterator`] that owns its schedule, so it has no lifetime.
+/// See [`Schedule::after_owned`].
+pub struct OwnedScheduleIterator {
     schedule: Schedule,
-    previous_datetime: Option<DateTime<Z>>,
+    previous_datetime: Option<ZonedDateTime>,
 }
 
-impl<Z> OwnedScheduleIterator<Z>
-where
-    Z: TimeZone,
-{
-    pub fn new(schedule: Schedule, starting_datetime: DateTime<Z>) -> Self {
+impl OwnedScheduleIterator {
+    pub fn new(schedule: Schedule, starting_datetime: ZonedDateTime) -> Self {
         Self {
             schedule,
             previous_datetime: Some(starting_datetime),
@@ -253,13 +229,10 @@ where
     }
 }
 
-impl<Z> Iterator for OwnedScheduleIterator<Z>
-where
-    Z: TimeZone,
-{
-    type Item = DateTime<Z>;
+impl Iterator for OwnedScheduleIterator {
+    type Item = ZonedDateTime;
 
-    fn next(&mut self) -> Option<DateTime<Z>> {
+    fn next(&mut self) -> Option<ZonedDateTime> {
         let previous = self.previous_datetime.take()?;
 
         let next = self.schedule.next_after(&previous)?;
@@ -268,7 +241,7 @@ where
     }
 }
 
-impl<Z: TimeZone> DoubleEndedIterator for OwnedScheduleIterator<Z> {
+impl DoubleEndedIterator for OwnedScheduleIterator {
     fn next_back(&mut self) -> Option<Self::Item> {
         let previous = self.previous_datetime.take()?;
 
@@ -345,12 +318,25 @@ impl<'de> Deserialize<'de> for Schedule {
 
 #[cfg(test)]
 mod test {
-    use chrono::Duration;
+    use jiff::civil::date;
+    use jiff::SignedDuration;
     #[cfg(feature = "serde")]
     use serde_test::{assert_tokens, Token};
 
     use super::*;
     use std::str::FromStr;
+
+    /// A date and time in UTC.
+    fn utc(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> ZonedDateTime {
+        date(year, month, day)
+            .at(hour, minute, second, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .unwrap()
+    }
+
+    fn now_utc() -> ZonedDateTime {
+        Timestamp::now().to_zoned_datetime(TimeZone::UTC)
+    }
 
     #[cfg(feature = "serde")]
     #[test]
@@ -383,11 +369,11 @@ mod test {
         let schedule: Schedule =
             postcard::from_bytes(&serialized).expect("deserializable schedule");
 
-        let starting_date = Utc.with_ymd_and_hms(2017, 2, 25, 22, 29, 36).unwrap();
+        let starting_date = utc(2017, 2, 25, 22, 29, 36);
         assert!([
-            Utc.with_ymd_and_hms(2017, 2, 25, 23, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2017, 2, 26, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2017, 2, 26, 1, 0, 0).unwrap(),
+            utc(2017, 2, 25, 23, 0, 0),
+            utc(2017, 2, 26, 0, 0, 0),
+            utc(2017, 2, 26, 1, 0, 0),
         ]
         .into_iter()
         .eq(schedule.after(&starting_date).take(3)));
@@ -403,15 +389,15 @@ mod test {
         let schedule: Schedule =
             postcard::from_bytes(&serialized).expect("deserializable schedule");
 
-        let starting_date = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        let starting_date = utc(2020, 1, 1, 0, 0, 0);
         assert!([
-            Utc.with_ymd_and_hms(2020, 1, 11, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 1, 21, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 1, 31, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 2, 1, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 2, 11, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 2, 21, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2020, 3, 1, 0, 0, 0).unwrap(),
+            utc(2020, 1, 11, 0, 0, 0),
+            utc(2020, 1, 21, 0, 0, 0),
+            utc(2020, 1, 31, 0, 0, 0),
+            utc(2020, 2, 1, 0, 0, 0),
+            utc(2020, 2, 11, 0, 0, 0),
+            utc(2020, 2, 21, 0, 0, 0),
+            utc(2020, 3, 1, 0, 0, 0),
         ]
         .into_iter()
         .eq(schedule.after(&starting_date).take(7)));
@@ -422,20 +408,26 @@ mod test {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
 
-        let next = schedule.next_after(&Utc::now());
+        let next = schedule.next_after(&now_utc());
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
 
-        let next2 = schedule.next_after(&next.unwrap());
+        let next2 = schedule.next_after(next.as_ref().unwrap());
         println!("NEXT2 AFTER for {} {:?}", expression, next2);
         assert!(next2.is_some());
 
-        let prev = schedule.prev_from(&next2.unwrap());
+        let prev = schedule.prev_from(next2.as_ref().unwrap());
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
         assert_eq!(prev, next);
 
-        let prev2 = schedule.prev_from(&(next2.unwrap() + Duration::nanoseconds(100)));
+        let prev2 = schedule.prev_from(
+            &next2
+                .clone()
+                .unwrap()
+                .checked_add(SignedDuration::from_nanos(100))
+                .unwrap(),
+        );
         println!("PREV2 FROM for {} {:?}", expression, prev2);
         assert!(prev2.is_some());
         assert_eq!(prev2, next2);
@@ -444,7 +436,7 @@ mod test {
     #[test]
     fn test_next_after_past_date_next_year() {
         // Schedule after 2021-10-27
-        let starting_point = Utc.with_ymd_and_hms(2021, 10, 27, 0, 0, 0).unwrap();
+        let starting_point = utc(2021, 10, 27, 0, 0, 0);
 
         // Triggers on 2022-06-01. Note that the month and day are smaller than
         // the month and day in `starting_point`.
@@ -458,44 +450,35 @@ mod test {
     #[test]
     fn test_prev_from_future_date_previous_year() {
         // Schedule before 2022-06-01
-        let starting_point = Utc.with_ymd_and_hms(2022, 6, 1, 0, 0, 0).unwrap();
+        let starting_point = utc(2022, 6, 1, 0, 0, 0);
 
         // Triggers on 2021-10-27. Note that the month and day are larger than
         // the month and day in `starting_point`.
         let expression = "0 5 17 27 10 ? 2021".to_string();
         let schedule = Schedule::from_str(&expression).unwrap();
         let prev = schedule.prev_from(&starting_point);
-        assert_eq!(
-            prev,
-            Some(Utc.with_ymd_and_hms(2021, 10, 27, 17, 5, 0).unwrap())
-        );
+        assert_eq!(prev, Some(utc(2021, 10, 27, 17, 5, 0)));
 
         // The last fire time of an earlier year must not be bounded by the
         // starting month, day and time either.
         let schedule = Schedule::from_str("0 0 12 * * * 2020").unwrap();
-        let starting_point = Utc.with_ymd_and_hms(2027, 5, 9, 18, 28, 50).unwrap();
+        let starting_point = utc(2027, 5, 9, 18, 28, 50);
         let prev = schedule.prev_from(&starting_point);
-        assert_eq!(
-            prev,
-            Some(Utc.with_ymd_and_hms(2020, 12, 31, 12, 0, 0).unwrap())
-        );
+        assert_eq!(prev, Some(utc(2020, 12, 31, 12, 0, 0)));
 
         // An earlier year must not be skipped when the starting month is not
         // part of the schedule.
         let schedule = Schedule::from_str("0 0 0 1 May,Aug-Dec * 1970/10").unwrap();
-        let starting_point = Utc.with_ymd_and_hms(2025, 1, 31, 1, 1, 36).unwrap();
+        let starting_point = utc(2025, 1, 31, 1, 1, 36);
         let prev = schedule.prev_from(&starting_point);
-        assert_eq!(
-            prev,
-            Some(Utc.with_ymd_and_hms(2020, 12, 1, 0, 0, 0).unwrap())
-        );
+        assert_eq!(prev, Some(utc(2020, 12, 1, 0, 0, 0)));
     }
 
     #[test]
     fn test_prev_from() {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
-        let prev = schedule.prev_from(&Utc::now());
+        let prev = schedule.prev_from(&now_utc());
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
     }
@@ -504,7 +487,7 @@ mod test {
     fn test_next_after() {
         let expression = "0 5,13,40-42 17 1 Jan *";
         let schedule = Schedule::from_str(expression).unwrap();
-        let next = schedule.next_after(&Utc::now());
+        let next = schedule.next_after(&now_utc());
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
     }
@@ -513,7 +496,7 @@ mod test {
     fn test_upcoming_utc() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut upcoming = schedule.upcoming(Utc);
+        let mut upcoming = schedule.upcoming(TimeZone::UTC);
         let next1 = upcoming.next();
         assert!(next1.is_some());
         let next2 = upcoming.next();
@@ -529,7 +512,7 @@ mod test {
     fn test_upcoming_utc_owned() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut upcoming = schedule.upcoming_owned(Utc);
+        let mut upcoming = schedule.upcoming_owned(TimeZone::UTC);
         let next1 = upcoming.next();
         assert!(next1.is_some());
         let next2 = upcoming.next();
@@ -545,7 +528,7 @@ mod test {
     fn test_upcoming_rev_utc() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut upcoming = schedule.upcoming(Utc).rev();
+        let mut upcoming = schedule.upcoming(TimeZone::UTC).rev();
         let prev1 = upcoming.next();
         assert!(prev1.is_some());
         let prev2 = upcoming.next();
@@ -561,7 +544,7 @@ mod test {
     fn test_upcoming_rev_utc_owned() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut upcoming = schedule.upcoming_owned(Utc).rev();
+        let mut upcoming = schedule.upcoming_owned(TimeZone::UTC).rev();
         let prev1 = upcoming.next();
         assert!(prev1.is_some());
         let prev2 = upcoming.next();
@@ -575,10 +558,9 @@ mod test {
 
     #[test]
     fn test_upcoming_local() {
-        use chrono::Local;
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
         let schedule = Schedule::from_str(expression).unwrap();
-        let mut upcoming = schedule.upcoming(Local);
+        let mut upcoming = schedule.upcoming(TimeZone::system());
         let next1 = upcoming.next();
         assert!(next1.is_some());
         let next2 = upcoming.next();
@@ -622,14 +604,11 @@ mod test {
 
     #[test]
     fn test_no_panic_on_nonexistent_time_after() {
-        use chrono::offset::TimeZone;
-        use chrono_tz::Tz;
-
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz
-            .with_ymd_and_hms(2019, 10, 27, 0, 3, 29)
+        let dt = date(2019, 10, 27)
+            .at(0, 3, 29, 0)
+            .in_tz("Europe/London")
             .unwrap()
-            .checked_add_signed(chrono::Duration::hours(1)) // puts it in the middle of the DST transition
+            .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
         let schedule = Schedule::from_str("* * * * * Sat,Sun *").unwrap();
         let next = schedule.after(&dt).next().unwrap();
@@ -638,14 +617,11 @@ mod test {
 
     #[test]
     fn test_no_panic_on_nonexistent_time_before() {
-        use chrono::offset::TimeZone;
-        use chrono_tz::Tz;
-
-        let schedule_tz: Tz = "Europe/London".parse().unwrap();
-        let dt = schedule_tz
-            .with_ymd_and_hms(2019, 10, 27, 0, 3, 29)
+        let dt = date(2019, 10, 27)
+            .at(0, 3, 29, 0)
+            .in_tz("Europe/London")
             .unwrap()
-            .checked_add_signed(chrono::Duration::hours(1)) // puts it in the middle of the DST transition
+            .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
         let schedule = Schedule::from_str("* * * * * Sat,Sun *").unwrap();
         let prev = schedule.after(&dt).nth_back(1).unwrap();
@@ -654,7 +630,10 @@ mod test {
 
     #[test]
     fn test_no_panic_on_leap_day_time_after() {
-        let dt = chrono::DateTime::parse_from_rfc3339("2024-02-29T10:00:00.000+08:00").unwrap();
+        let dt = "2024-02-29T10:00:00.000+08:00"
+            .parse::<Timestamp>()
+            .unwrap()
+            .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(8)));
         let schedule = Schedule::from_str("0 0 0 * * * 2100").unwrap();
         let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
@@ -673,16 +652,14 @@ mod test {
 
     #[test]
     fn test_dst_ambiguous_time_after() {
-        use chrono_tz::Tz;
-
-        let schedule_tz: Tz = "America/Chicago".parse().unwrap();
-        let dt = schedule_tz
-            .with_ymd_and_hms(2022, 11, 5, 23, 30, 0)
+        let dt = date(2022, 11, 5)
+            .at(23, 30, 0, 0)
+            .in_tz("America/Chicago")
             .unwrap();
         let schedule = Schedule::from_str("0 0 * * * * *").unwrap();
         let times = schedule
             .after(&dt)
-            .map(|x| x.to_string())
+            .map(|x| x.strftime("%Y-%m-%d %H:%M:%S %Z").to_string())
             .take(5)
             .collect::<Vec<_>>();
         let expected_times = [
@@ -698,14 +675,14 @@ mod test {
 
     #[test]
     fn test_dst_ambiguous_time_before() {
-        use chrono_tz::Tz;
-
-        let schedule_tz: Tz = "America/Chicago".parse().unwrap();
-        let dt = schedule_tz.with_ymd_and_hms(2022, 11, 6, 3, 30, 0).unwrap();
+        let dt = date(2022, 11, 6)
+            .at(3, 30, 0, 0)
+            .in_tz("America/Chicago")
+            .unwrap();
         let schedule = Schedule::from_str("0 0 * * * * *").unwrap();
         let times = schedule
             .after(&dt)
-            .map(|x| x.to_string())
+            .map(|x| x.strftime("%Y-%m-%d %H:%M:%S %Z").to_string())
             .rev()
             .take(5)
             .collect::<Vec<_>>();

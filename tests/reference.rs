@@ -13,10 +13,10 @@
 //! The reference only handles fixed offsets. Daylight-saving behavior is
 //! covered by the golden-file test in `tests/golden.rs`.
 
-use chrono::{
-    DateTime, Datelike, Duration, FixedOffset, Months, NaiveDate, NaiveDateTime, TimeZone,
-};
 use cron::{Schedule, TimeUnitSpec};
+use jiff::civil::{date, Date, DateTime};
+use jiff::tz::{Offset, TimeZone};
+use jiff::{SignedDuration, ZonedDateTime};
 use std::str::FromStr;
 
 /// A small deterministic generator (xorshift64*), so no extra dependency is
@@ -97,33 +97,34 @@ fn expression(rng: &mut Rng) -> String {
 }
 
 /// Whether the local calendar date matches the year, month and day fields.
-fn date_matches(schedule: &Schedule, date: NaiveDate) -> bool {
-    schedule.years().includes(date.year() as u32)
-        && schedule.months().includes(date.month())
-        && schedule.days_of_month().includes(date.day())
+fn date_matches(schedule: &Schedule, day: Date) -> bool {
+    schedule.years().includes(day.year() as u32)
+        && schedule.months().includes(day.month() as u32)
+        && schedule.days_of_month().includes(day.day() as u32)
         && schedule
             .days_of_week()
-            .includes(date.weekday().number_from_sunday())
+            .includes(day.weekday().to_sunday_one_offset() as u32)
 }
 
-/// The first matching local time on `date` that is strictly after `after`.
+/// The local time `hour:minute:second` on `day`.
+fn at(day: Date, hour: u32, minute: u32, second: u32) -> DateTime {
+    day.at(hour as i8, minute as i8, second as i8, 0)
+}
+
+/// The first matching local time on `day` that is strictly after `after`.
 /// Hours and minutes that are already too early are skipped as a whole.
-fn first_on_day_after(
-    schedule: &Schedule,
-    date: NaiveDate,
-    after: NaiveDateTime,
-) -> Option<NaiveDateTime> {
+fn first_on_day_after(schedule: &Schedule, day: Date, after: DateTime) -> Option<DateTime> {
     for h in schedule.hours().iter() {
-        let hour_end = date.and_hms_opt(h, 59, 59).unwrap();
+        let hour_end = at(day, h, 59, 59);
         if hour_end <= after {
             continue;
         }
         for m in schedule.minutes().iter() {
-            if date.and_hms_opt(h, m, 59).unwrap() <= after {
+            if at(day, h, m, 59) <= after {
                 continue;
             }
             for s in schedule.seconds().iter() {
-                let t = date.and_hms_opt(h, m, s).unwrap();
+                let t = at(day, h, m, s);
                 if t > after {
                     return Some(t);
                 }
@@ -133,22 +134,18 @@ fn first_on_day_after(
     None
 }
 
-/// The last matching local time on `date` that is strictly before `before`.
-fn last_on_day_before(
-    schedule: &Schedule,
-    date: NaiveDate,
-    before: NaiveDateTime,
-) -> Option<NaiveDateTime> {
+/// The last matching local time on `day` that is strictly before `before`.
+fn last_on_day_before(schedule: &Schedule, day: Date, before: DateTime) -> Option<DateTime> {
     for h in schedule.hours().iter().rev() {
-        if date.and_hms_opt(h, 0, 0).unwrap() >= before {
+        if at(day, h, 0, 0) >= before {
             continue;
         }
         for m in schedule.minutes().iter().rev() {
-            if date.and_hms_opt(h, m, 0).unwrap() >= before {
+            if at(day, h, m, 0) >= before {
                 continue;
             }
             for s in schedule.seconds().iter().rev() {
-                let t = date.and_hms_opt(h, m, s).unwrap();
+                let t = at(day, h, m, s);
                 if t < before {
                     return Some(t);
                 }
@@ -159,27 +156,27 @@ fn last_on_day_before(
 }
 
 /// The supported years, as in the library: 1970 to 2100.
-const FIRST_YEAR: i32 = 1970;
-const LAST_YEAR: i32 = 2100;
+const FIRST_YEAR: i16 = 1970;
+const LAST_YEAR: i16 = 2100;
 
 /// The first matching local time strictly after `after`, or `None` if there
 /// is none before the end of 2100.
-fn reference_next(schedule: &Schedule, after: NaiveDateTime) -> Option<NaiveDateTime> {
-    let mut date = after.date();
-    while date.year() <= LAST_YEAR {
-        if !schedule.years().includes(date.year() as u32) {
+fn reference_next(schedule: &Schedule, after: DateTime) -> Option<DateTime> {
+    let mut day = after.date();
+    while day.year() <= LAST_YEAR {
+        if !schedule.years().includes(day.year() as u32) {
             // Skip to January 1 of the next year.
-            date = NaiveDate::from_ymd_opt(date.year() + 1, 1, 1)?;
-        } else if !schedule.months().includes(date.month()) {
+            day = date(day.year() + 1, 1, 1);
+        } else if !schedule.months().includes(day.month() as u32) {
             // Skip to the first day of the next month.
-            date = date.with_day(1)?.checked_add_months(Months::new(1))?;
+            day = day.last_of_month().tomorrow().ok()?;
         } else {
-            if date_matches(schedule, date) {
-                if let Some(t) = first_on_day_after(schedule, date, after) {
+            if date_matches(schedule, day) {
+                if let Some(t) = first_on_day_after(schedule, day, after) {
                     return Some(t);
                 }
             }
-            date = date.succ_opt()?;
+            day = day.tomorrow().ok()?;
         }
     }
     None
@@ -187,22 +184,22 @@ fn reference_next(schedule: &Schedule, after: NaiveDateTime) -> Option<NaiveDate
 
 /// The last matching local time strictly before `before`, or `None` if there
 /// is none since the start of 1970.
-fn reference_prev(schedule: &Schedule, before: NaiveDateTime) -> Option<NaiveDateTime> {
-    let mut date = before.date();
-    while date.year() >= FIRST_YEAR {
-        if !schedule.years().includes(date.year() as u32) {
+fn reference_prev(schedule: &Schedule, before: DateTime) -> Option<DateTime> {
+    let mut day = before.date();
+    while day.year() >= FIRST_YEAR {
+        if !schedule.years().includes(day.year() as u32) {
             // Skip to December 31 of the previous year.
-            date = NaiveDate::from_ymd_opt(date.year() - 1, 12, 31)?;
-        } else if !schedule.months().includes(date.month()) {
+            day = date(day.year() - 1, 12, 31);
+        } else if !schedule.months().includes(day.month() as u32) {
             // Skip to the last day of the previous month.
-            date = date.with_day(1)?.pred_opt()?;
+            day = day.first_of_month().yesterday().ok()?;
         } else {
-            if date_matches(schedule, date) {
-                if let Some(t) = last_on_day_before(schedule, date, before) {
+            if date_matches(schedule, day) {
+                if let Some(t) = last_on_day_before(schedule, day, before) {
                     return Some(t);
                 }
             }
-            date = date.pred_opt()?;
+            day = day.yesterday().ok()?;
         }
     }
     None
@@ -212,12 +209,12 @@ fn reference_prev(schedule: &Schedule, before: NaiveDateTime) -> Option<NaiveDat
 fn check_direction(
     schedule: &Schedule,
     expression: &str,
-    start: DateTime<FixedOffset>,
+    start: ZonedDateTime,
     forward: bool,
     steps: usize,
 ) {
     let mut iter = schedule.after(&start);
-    let mut expected_from = start.naive_local();
+    let mut expected_from = start.datetime();
     let direction = if forward { "next" } else { "prev" };
     for step in 0..steps {
         let actual = if forward {
@@ -231,7 +228,7 @@ fn check_direction(
             reference_prev(schedule, expected_from)
         };
         assert_eq!(
-            actual.map(|a| a.naive_local()),
+            actual.map(|a| a.datetime()),
             expected,
             "{direction} #{step} for {expression:?} from {start}"
         );
@@ -257,27 +254,27 @@ fn search_matches_brute_force_reference() {
             Err(_) => continue,
         };
         for _ in 0..3 {
-            let offset = FixedOffset::east_opt(offsets[rng.range(0, 2) as usize]).unwrap();
+            let offset = Offset::from_seconds(offsets[rng.range(0, 2) as usize]).unwrap();
             // With a year field, start within a year of an included year, so
             // that both directions cross the schedule's year boundaries,
             // where bugs like #159 occur. Otherwise, start anywhere from
             // 1975 to 2094.
             let base_year = if schedule.years().is_all() {
-                rng.range(1975, 2094) as i32
+                rng.range(1975, 2094) as i16
             } else {
                 let years: Vec<u32> = schedule.years().iter().collect();
-                let year = years[rng.range(0, years.len() as u32 - 1) as usize] as i32;
-                (year - 1 + rng.range(0, 2) as i32).clamp(1970, 2099)
+                let year = years[rng.range(0, years.len() as u32 - 1) as usize] as i16;
+                (year - 1 + rng.range(0, 2) as i16).clamp(1970, 2099)
             };
             let seconds_into_year = rng.next() % (365 * 86_400);
-            let start = offset.from_utc_datetime(
-                &(NaiveDate::from_ymd_opt(base_year, 1, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    + Duration::seconds(seconds_into_year as i64)),
-            );
-            check_direction(&schedule, &expression, start, true, 4);
+            let year_start = date(base_year, 1, 1)
+                .at(0, 0, 0, 0)
+                .to_zoned_datetime(TimeZone::UTC)
+                .unwrap()
+                .timestamp();
+            let start = (year_start + SignedDuration::from_secs(seconds_into_year as i64))
+                .to_zoned_datetime(TimeZone::fixed(offset));
+            check_direction(&schedule, &expression, start.clone(), true, 4);
             check_direction(&schedule, &expression, start, false, 4);
             checked += 1;
         }
