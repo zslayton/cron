@@ -7,7 +7,6 @@ use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
 use crate::error::{Error, ErrorKind};
-use crate::ordinal::*;
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
 use crate::time_unit::*;
@@ -70,14 +69,13 @@ where
         {
             return Ok(T::all());
         }
-        let mut ordinals = OrdinalSet::new();
+        let mut ordinals = Vec::new();
         for specifier in field.specifiers {
-            let specifier_ordinals: OrdinalSet = T::ordinals_from_root_specifier(&specifier)?;
-            for ordinal in specifier_ordinals {
-                ordinals.insert(T::validate_ordinal(ordinal)?);
+            for ordinal in T::ordinals_from_root_specifier(&specifier)? {
+                ordinals.push(T::validate_ordinal(ordinal)?);
             }
         }
-        Ok(T::from_ordinal_set(ordinals))
+        Ok(T::from_ordinals(ordinals))
     }
 }
 

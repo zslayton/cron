@@ -15,14 +15,11 @@
 //! Both layers are written once and take a [`Direction`], so searching
 //! backward uses exactly the same logic as searching forward.
 
-use std::collections::btree_set;
-use std::iter::Rev;
-
 use jiff::civil;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::{Timestamp, ZonedDateTime};
 
-use crate::ordinal::{Ordinal, OrdinalSet};
+use crate::ordinal::{BitIter, Bits, Ordinal};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::time_unit::{
     DaysOfMonth, Hours, Minutes, Months, Seconds, TimeUnitField, TimeUnitSpec, Years,
@@ -67,14 +64,10 @@ impl Direction {
 
     /// The ordinals of `set` within `lo..=hi`, visited in this direction.
     /// An empty window (`lo > hi`) visits nothing.
-    fn walk(self, set: &OrdinalSet, lo: Ordinal, hi: Ordinal) -> Walk<'_> {
-        if lo > hi {
-            return Walk::Empty;
-        }
-        let range = set.range(lo..=hi);
-        match self {
-            Direction::Forward => Walk::Forward(range),
-            Direction::Backward => Walk::Backward(range.rev()),
+    fn walk(self, set: Bits<'_>, lo: Ordinal, hi: Ordinal) -> Walk<'_> {
+        Walk {
+            ordinals: set.range(lo, hi),
+            direction: self,
         }
     }
 
@@ -101,20 +94,18 @@ impl Direction {
 }
 
 /// An iterator over the ordinals of a set within a window, in one direction.
-enum Walk<'a> {
-    Empty,
-    Forward(btree_set::Range<'a, Ordinal>),
-    Backward(Rev<btree_set::Range<'a, Ordinal>>),
+struct Walk<'a> {
+    ordinals: BitIter<'a>,
+    direction: Direction,
 }
 
 impl Iterator for Walk<'_> {
     type Item = Ordinal;
 
     fn next(&mut self) -> Option<Ordinal> {
-        match self {
-            Walk::Empty => None,
-            Walk::Forward(range) => range.next().copied(),
-            Walk::Backward(range) => range.next().copied(),
+        match self.direction {
+            Direction::Forward => self.ordinals.next(),
+            Direction::Backward => self.ordinals.next_back(),
         }
     }
 }

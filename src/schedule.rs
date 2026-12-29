@@ -2,6 +2,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::ops::RangeBounds;
+use std::sync::Arc;
 
 #[cfg(feature = "serde")]
 use core::fmt;
@@ -18,19 +19,26 @@ use crate::time_unit::*;
 
 impl From<Schedule> for String {
     fn from(schedule: Schedule) -> String {
-        schedule.source
+        schedule.source.to_string()
     }
 }
 
+/// A parsed cron expression.
+///
+/// A `Schedule` is cheap to clone: the fields are a few bitsets stored
+/// inline, and the source expression is shared.
 #[derive(Clone, Debug, Eq)]
 pub struct Schedule {
-    source: String,
+    source: Arc<str>,
     pub(crate) fields: ScheduleFields,
 }
 
 impl Schedule {
     pub(crate) fn new(source: String, fields: ScheduleFields) -> Schedule {
-        Schedule { source, fields }
+        Schedule {
+            source: source.into(),
+            fields,
+        }
     }
 
     /// Returns an iterator over the fire times strictly after the current
@@ -196,7 +204,7 @@ impl PartialEq for Schedule {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScheduleFields {
     pub(crate) years: Years,
     pub(crate) days_of_week: DaysOfWeek,
@@ -240,10 +248,7 @@ impl Visitor<'_> for ScheduleVisitor {
         formatter.write_str("a valid cron expression")
     }
 
-    // Supporting `Deserializer`s shall provide an owned `String`.
-    //
-    // The `Schedule` will decode from a `&str` to it,
-    // then store the owned `String` as `Schedule::source`.
+    // `Deserializer`s that buffer the input may provide an owned `String`.
     fn visit_string<E>(self, v: String) -> Result<Self::Value, E>
     where
         E: de::Error,
@@ -251,12 +256,7 @@ impl Visitor<'_> for ScheduleVisitor {
         Schedule::try_from(v).map_err(de::Error::custom)
     }
 
-    // `Deserializer`s not providing an owned `String`
-    // shall provide a `&str`.
-    //
-    // The `Schedule` will decode from the `&str`,
-    // then clone into the heap to store as an owned `String`
-    // as `Schedule::source`.
+    // Other `Deserializer`s provide a `&str`.
     fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
     where
         E: de::Error,
@@ -281,15 +281,8 @@ impl<'de> Deserialize<'de> for Schedule {
     where
         D: serde::Deserializer<'de>,
     {
-        // Hint that the `Deserialize` type `Schedule`
-        // would benefit from taking ownership of
-        // buffered data owned by the `Deserializer`:
-        //
-        // The deserialization "happy path" decodes from a `&str`,
-        // then stores the source as owned `String`.
-        //
-        // Thus, the optimized happy path receives an owned `String`
-        // if the `Deserializer` in use supports providing one.
+        // Either form works: the schedule copies its source into shared
+        // storage in both cases.
         deserializer.deserialize_string(ScheduleVisitor)
     }
 }
@@ -579,6 +572,17 @@ mod test {
         let schedule = Schedule::from_str("0 0 0 * * * 2100").unwrap();
         let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
+    }
+
+    #[test]
+    fn schedule_is_small_and_needs_no_allocation_to_clone() {
+        // Six fields of one `u64` each, three `u64`s of years, and the
+        // shared source (a pointer and a length).
+        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 3 * 8);
+        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 3 * 8 + 16);
+        let schedule = Schedule::from_str("0 30 9 * * Mon-Fri").unwrap();
+        let clone = schedule.clone();
+        assert!(Arc::ptr_eq(&schedule.source, &clone.source));
     }
 
     #[test]

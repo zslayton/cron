@@ -1,19 +1,21 @@
-use crate::ordinal::{Ordinal, OrdinalSet};
+use crate::ordinal::{Bits, Ordinal, OrdinalSet};
 use crate::time_unit::TimeUnitField;
-use once_cell::sync::Lazy;
 use std::borrow::Cow;
 
-static ALL: Lazy<OrdinalSet> = Lazy::new(Hours::supported_ordinals);
-
-#[derive(Clone, Debug, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hours {
-    ordinals: Option<OrdinalSet>,
+    ordinals: OrdinalSet<1, 0>,
 }
 
 impl TimeUnitField for Hours {
-    fn from_optional_ordinal_set(ordinal_set: Option<OrdinalSet>) -> Self {
+    fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
         Hours {
-            ordinals: ordinal_set,
+            ordinals: OrdinalSet::new(ordinals),
+        }
+    }
+    fn all() -> Self {
+        Hours {
+            ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
     fn name() -> Cow<'static, str> {
@@ -25,16 +27,7 @@ impl TimeUnitField for Hours {
     fn inclusive_max() -> Ordinal {
         23
     }
-    fn ordinals(&self) -> &OrdinalSet {
-        match &self.ordinals {
-            Some(ordinal_set) => ordinal_set,
-            None => &ALL,
-        }
-    }
-}
-
-impl PartialEq for Hours {
-    fn eq(&self, other: &Hours) -> bool {
-        self.ordinals() == other.ordinals()
+    fn ordinals(&self) -> Bits<'_> {
+        self.ordinals.bits()
     }
 }
