@@ -19,10 +19,10 @@ use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
 use std::ops::Bound;
 
-/// Quartz's fields and day numbering, read leniently: `?` is optional, as in
-/// versions 0.18 and earlier. These tests are about schedules, not about
-/// Quartz's syntax rules.
-fn quartz_layout() -> Dialect {
+/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
+/// leniently, so `?` is optional, as in versions 0.18 and earlier. These
+/// tests are about schedules, not about Quartz's syntax rules.
+fn lenient_quartz() -> Dialect {
     Dialect::builder()
         .seconds(Presence::Required)
         .years(Presence::Optional)
@@ -255,7 +255,7 @@ fn search_matches_brute_force_reference() {
     let mut checked = 0;
     for _ in 0..2000 {
         let expression = expression(&mut rng);
-        let schedule = match quartz_layout().parse(&expression) {
+        let schedule = match lenient_quartz().parse(&expression) {
             Ok(schedule) => schedule,
             // The generator can produce ranges the parser rejects (for
             // example a step larger than the field); those are not
@@ -305,7 +305,7 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
     let mut checked = 0;
     for _ in 0..1500 {
         let expression = expression(&mut rng);
-        let Ok(schedule) = quartz_layout().parse(&expression) else {
+        let Ok(schedule) = lenient_quartz().parse(&expression) else {
             continue;
         };
         let base_year = if schedule.years().is_all() {

@@ -371,7 +371,7 @@ mod test {
     /// Most of these tests use expressions with a seconds field, read
     /// leniently.
     fn parse_quartz(expression: &str) -> Result<ScheduleFields, Error> {
-        parse(&Dialect::quartz_layout(), expression)
+        parse(&Dialect::lenient_quartz(), expression)
     }
 
     #[test]

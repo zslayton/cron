@@ -171,11 +171,12 @@ impl Dialect {
         }
     }
 
-    /// Quartz's fields and day numbering, read leniently: `?` is optional,
-    /// as in versions 0.18 and earlier. For tests about schedules rather
-    /// than about Quartz's syntax rules.
+    /// Not [`Dialect::quartz`]: Quartz's fields and day numbering, read
+    /// leniently, so `?` is optional, as in versions 0.18 and earlier. For
+    /// tests about schedules rather than about Quartz's syntax rules. Only
+    /// tests can use it.
     #[cfg(test)]
-    pub(crate) fn quartz_layout() -> Dialect {
+    pub(crate) fn lenient_quartz() -> Dialect {
         Dialect::builder()
             .seconds(Presence::Required)
             .years(Presence::Optional)

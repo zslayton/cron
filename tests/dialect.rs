@@ -7,9 +7,9 @@ use jiff::ZonedDateTime;
 use std::str::FromStr;
 use Presence::{Forbidden, Optional, Required};
 
-/// Quartz's fields and day numbering, read leniently: `?` is optional, as in
-/// versions 0.18 and earlier.
-fn quartz_layout() -> Dialect {
+/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
+/// leniently, so `?` is optional, as in versions 0.18 and earlier.
+fn lenient_quartz() -> Dialect {
     Dialect::builder()
         .seconds(Required)
         .years(Optional)
@@ -316,7 +316,7 @@ fn quartz_accepts_quartz_syntax() {
     // `?` means any day, as `*` does in the lenient dialect with Quartz's
     // layout.
     let quartz = Dialect::quartz().parse("0 0 12 ? * MON-FRI").unwrap();
-    let lenient = quartz_layout().parse("0 0 12 * * MON-FRI").unwrap();
+    let lenient = lenient_quartz().parse("0 0 12 * * MON-FRI").unwrap();
     assert!(quartz.timeunitspec_eq(&lenient));
 }
 
