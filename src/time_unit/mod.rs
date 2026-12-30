@@ -7,7 +7,7 @@ mod seconds;
 mod years;
 
 pub use self::days_of_month::DaysOfMonth;
-pub use self::days_of_week::{DaysOfWeek, SundayZeroDaysOfWeek};
+pub use self::days_of_week::{DaysOfWeek, DaysOfWeekSundayZero};
 pub use self::hours::Hours;
 pub use self::minutes::Minutes;
 pub use self::months::Months;

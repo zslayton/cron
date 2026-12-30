@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 /// Day names with Sunday as 1, as in Quartz. This is also how days of the
 /// week are stored, whatever an expression's numbering.
-static DAY_OF_WEEK_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
+static DAY_OF_WEEK_MAP_SUNDAY_ONE: phf::Map<&'static str, Ordinal> = phf_map! {
     "sun" => 1,
     "sunday" => 1,
     "mon" => 2,
@@ -54,7 +54,7 @@ impl TimeUnitField for DaysOfWeek {
         7
     }
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
-        DAY_OF_WEEK_MAP
+        DAY_OF_WEEK_MAP_SUNDAY_ONE
             .get(name.to_lowercase().as_ref())
             .copied()
             .ok_or_else(|| {
@@ -67,7 +67,7 @@ impl TimeUnitField for DaysOfWeek {
 }
 
 /// Day names with Sunday as 0, as in a crontab.
-static SUNDAY_ZERO_DAY_OF_WEEK_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
+static DAY_OF_WEEK_MAP_SUNDAY_ZERO: phf::Map<&'static str, Ordinal> = phf_map! {
     "sun" => 0,
     "sunday" => 0,
     "mon" => 1,
@@ -91,25 +91,25 @@ static SUNDAY_ZERO_DAY_OF_WEEK_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
 /// `5-7` is Friday to Sunday and `*/2` is Sunday, Tuesday, Thursday and
 /// Saturday, before the days are converted with `into_days_of_week`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SundayZeroDaysOfWeek {
+pub struct DaysOfWeekSundayZero {
     ordinals: OrdinalSet<1, 0>,
 }
 
-impl SundayZeroDaysOfWeek {
+impl DaysOfWeekSundayZero {
     /// The same days, stored with Sunday as 1.
     pub fn into_days_of_week(self) -> DaysOfWeek {
         DaysOfWeek::from_ordinals(self.ordinals.bits().iter().map(|day| day % 7 + 1))
     }
 }
 
-impl TimeUnitField for SundayZeroDaysOfWeek {
+impl TimeUnitField for DaysOfWeekSundayZero {
     fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
-        SundayZeroDaysOfWeek {
+        DaysOfWeekSundayZero {
             ordinals: OrdinalSet::new(ordinals),
         }
     }
     fn all() -> Self {
-        SundayZeroDaysOfWeek {
+        DaysOfWeekSundayZero {
             ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
@@ -126,7 +126,7 @@ impl TimeUnitField for SundayZeroDaysOfWeek {
         7
     }
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
-        SUNDAY_ZERO_DAY_OF_WEEK_MAP
+        DAY_OF_WEEK_MAP_SUNDAY_ZERO
             .get(name.to_lowercase().as_ref())
             .copied()
             .ok_or_else(|| {
@@ -142,34 +142,37 @@ impl TimeUnitField for SundayZeroDaysOfWeek {
 mod tests {
     use super::*;
 
-    fn days(field: SundayZeroDaysOfWeek) -> Vec<Ordinal> {
+    fn days(field: DaysOfWeekSundayZero) -> Vec<Ordinal> {
         field.into_days_of_week().ordinals().iter().collect()
     }
 
     #[test]
     fn sunday_zero_numbers_convert_to_sunday_one() {
         // 0 and 7 are both Sunday, stored as 1; Saturday, 6, is stored as 7.
-        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([0])), [1]);
-        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([7])), [1]);
-        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([0, 7])), [1]);
+        assert_eq!(days(DaysOfWeekSundayZero::from_ordinals([0])), [1]);
+        assert_eq!(days(DaysOfWeekSundayZero::from_ordinals([7])), [1]);
+        assert_eq!(days(DaysOfWeekSundayZero::from_ordinals([0, 7])), [1]);
         assert_eq!(
-            days(SundayZeroDaysOfWeek::from_ordinals([1, 2, 3, 4, 5])),
+            days(DaysOfWeekSundayZero::from_ordinals([1, 2, 3, 4, 5])),
             [2, 3, 4, 5, 6]
         );
         assert_eq!(
-            days(SundayZeroDaysOfWeek::from_ordinals([5, 6, 7])),
+            days(DaysOfWeekSundayZero::from_ordinals([5, 6, 7])),
             [1, 6, 7]
         );
-        assert_eq!(days(SundayZeroDaysOfWeek::all()), [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(days(DaysOfWeekSundayZero::all()), [1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]
     fn names_agree_between_numberings() {
-        for name in DAY_OF_WEEK_MAP.keys() {
+        for name in DAY_OF_WEEK_MAP_SUNDAY_ONE.keys() {
             let sunday_one = DaysOfWeek::ordinal_from_name(name).unwrap();
-            let sunday_zero = SundayZeroDaysOfWeek::ordinal_from_name(name).unwrap();
+            let sunday_zero = DaysOfWeekSundayZero::ordinal_from_name(name).unwrap();
             assert_eq!(sunday_zero % 7 + 1, sunday_one, "{name}");
         }
-        assert_eq!(DAY_OF_WEEK_MAP.len(), SUNDAY_ZERO_DAY_OF_WEEK_MAP.len());
+        assert_eq!(
+            DAY_OF_WEEK_MAP_SUNDAY_ONE.len(),
+            DAY_OF_WEEK_MAP_SUNDAY_ZERO.len()
+        );
     }
 }

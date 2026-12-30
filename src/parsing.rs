@@ -86,7 +86,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     let months = Months::from_field(next())?;
     let days_of_week = match dialect.weekday_numbering() {
         WeekdayNumbering::SundayIsZero => {
-            SundayZeroDaysOfWeek::from_field(next())?.into_days_of_week()
+            DaysOfWeekSundayZero::from_field(next())?.into_days_of_week()
         }
         WeekdayNumbering::SundayIsOne => DaysOfWeek::from_field(next())?,
     };
