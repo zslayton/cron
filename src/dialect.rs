@@ -26,6 +26,22 @@ pub enum WeekdayNumbering {
     SundayIsOne,
 }
 
+/// How the day-of-month and day-of-week fields combine when both restrict
+/// the days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DayMatching {
+    /// A day must match both fields: `0 0 13 * 5` fires only on Friday the
+    /// 13th. Versions 0.18 and earlier read expressions this way.
+    Both,
+    /// A day matching either field matches when both fields restrict the
+    /// days, as in a crontab: `0 0 13 * 5` fires on every 13th and every
+    /// Friday. As in cronie, a field that starts with `*` or `?` doesn't
+    /// restrict the days, even with a step: `0 0 */2 * 1` fires on Mondays
+    /// that fall on odd days of the month.
+    Either,
+}
+
 /// The conventions a cron expression is read with.
 ///
 /// Cron implementations agree on the core of the syntax but differ in the
@@ -94,6 +110,10 @@ pub struct Dialect {
     /// [`WeekdayNumbering::SundayIsZero`].
     #[builder(default = WeekdayNumbering::SundayIsZero)]
     weekday_numbering: WeekdayNumbering,
+    /// How the day-of-month and day-of-week fields combine when both
+    /// restrict the days. Defaults to [`DayMatching::Either`].
+    #[builder(default = DayMatching::Either)]
+    day_matching: DayMatching,
     // Presets that match an implementation exactly also reject syntax that
     // implementation doesn't accept. Built dialects are always lenient.
     #[builder(skip = Strictness::Lenient)]
@@ -124,7 +144,9 @@ impl Dialect {
     ///
     /// Unlike [`Dialect::default`], this dialect rejects syntax that a
     /// crontab doesn't accept: `?`, full names such as `monday`, and a step
-    /// after a single value, as in `5/10`. It accepts the shortcuts
+    /// after a single value, as in `5/10`. As in a crontab, a day matching
+    /// either day field matches when both restrict the days (see
+    /// [`DayMatching::Either`]). It accepts the shortcuts
     /// `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`
     /// and `@hourly`.
     pub fn crontab() -> Dialect {
@@ -144,17 +166,18 @@ impl Dialect {
     /// not supported yet.
     ///
     /// Versions 0.18 and earlier read the same layout and numbering by
-    /// default, but did not require `?`, and accepted full names and
-    /// shortcuts. A dialect built as below reads those expressions exactly as
-    /// they did:
+    /// default, but did not require `?`, accepted full names and shortcuts,
+    /// and required a day to match both day fields. A dialect built as below
+    /// reads those expressions exactly as they did:
     ///
     /// ```
-    /// use cron::{Dialect, Presence, WeekdayNumbering};
+    /// use cron::{DayMatching, Dialect, Presence, WeekdayNumbering};
     ///
     /// let like_0_18 = Dialect::builder()
     ///     .seconds(Presence::Required)
     ///     .years(Presence::Optional)
     ///     .weekday_numbering(WeekdayNumbering::SundayIsOne)
+    ///     .day_matching(DayMatching::Both)
     ///     .build();
     /// assert!(like_0_18.parse("0 0 12 * * *").is_ok());
     /// assert!(Dialect::quartz().parse("0 0 12 * * *").is_err());
@@ -167,6 +190,7 @@ impl Dialect {
                 .seconds(Presence::Required)
                 .years(Presence::Optional)
                 .weekday_numbering(WeekdayNumbering::SundayIsOne)
+                .day_matching(DayMatching::Both)
                 .build()
         }
     }
@@ -181,11 +205,16 @@ impl Dialect {
             .seconds(Presence::Required)
             .years(Presence::Optional)
             .weekday_numbering(WeekdayNumbering::SundayIsOne)
+            .day_matching(DayMatching::Both)
             .build()
     }
 
     pub(crate) fn weekday_numbering(&self) -> WeekdayNumbering {
         self.weekday_numbering
+    }
+
+    pub(crate) fn day_matching(&self) -> DayMatching {
+        self.day_matching
     }
 
     pub(crate) fn strictness(&self) -> Strictness {

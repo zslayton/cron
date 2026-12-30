@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use cron::{Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
+    use cron::{DayMatching, Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
     use jiff::civil::date;
     use jiff::tz::TimeZone;
     use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -15,6 +15,7 @@ mod tests {
             .seconds(Presence::Required)
             .years(Presence::Optional)
             .weekday_numbering(WeekdayNumbering::SundayIsOne)
+            .day_matching(DayMatching::Both)
             .build()
     }
 

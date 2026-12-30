@@ -151,10 +151,35 @@ impl ScheduleFields {
         direction: Direction,
         bound: Bound,
     ) -> Option<LocalDateTime> {
+        // The rule for the day fields is fixed for the whole search, so it
+        // is chosen once here rather than tested for every day. A search that
+        // needs both day fields to match then runs no extra code.
+        if self.either_day_field {
+            self.odometer::<true>(start, direction, bound)
+        } else {
+            self.odometer::<false>(start, direction, bound)
+        }
+    }
+
+    /// [`ScheduleFields::first_match`], for one rule for the day fields:
+    /// with `EITHER_DAY_FIELD`, a day matching either day field matches.
+    fn odometer<const EITHER_DAY_FIELD: bool>(
+        &self,
+        start: LocalDateTime,
+        direction: Direction,
+        bound: Bound,
+    ) -> Option<LocalDateTime> {
         let (start, bound) = clamp_to_supported_years(start, direction, bound)?;
         // Most schedules allow every day of the week; skip the weekday
         // calculation for them.
         let all_days_of_week = self.days_of_week.is_all();
+        // When either day field can match, a day outside the day-of-month
+        // field may still match by its weekday, so every day is a candidate.
+        let candidate_days = if EITHER_DAY_FIELD {
+            Ordinals::Span(DaysOfMonth::inclusive_min(), DaysOfMonth::inclusive_max())
+        } else {
+            self.days_of_month.ordinals()
+        };
 
         let years = direction.window(true, start.year as Ordinal, FIRST_YEAR, LAST_YEAR);
         for year in direction.walk(self.years.ordinals(), years.0, years.1) {
@@ -177,12 +202,17 @@ impl ScheduleFields {
                     DaysOfMonth::inclusive_min(),
                     days_in_month(month, year),
                 );
-                for day in direction.walk(self.days_of_month.ordinals(), days.0, days.1) {
-                    if !all_days_of_week
-                        && !self
-                            .days_of_week
-                            .includes(weekday_from_sunday(year, month, day))
-                    {
+                for day in direction.walk(candidate_days, days.0, days.1) {
+                    let day_matches = if EITHER_DAY_FIELD {
+                        self.includes_day(day, weekday_from_sunday(year, month, day))
+                    } else {
+                        // Every candidate is in the day-of-month field.
+                        all_days_of_week
+                            || self
+                                .days_of_week
+                                .includes(weekday_from_sunday(year, month, day))
+                    };
+                    if !day_matches {
                         continue;
                     }
                     let day_at_start = month_at_start && day == start.day;

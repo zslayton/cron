@@ -128,14 +128,10 @@ impl Schedule {
         let year = date_time.year();
         self.fields.years.includes(year as Ordinal)
             && self.fields.months.includes(date_time.month() as Ordinal)
-            && self
-                .fields
-                .days_of_week
-                .includes(date_time.weekday().to_sunday_one_offset() as Ordinal)
-            && self
-                .fields
-                .days_of_month
-                .includes(date_time.day() as Ordinal)
+            && self.fields.includes_day(
+                date_time.day() as Ordinal,
+                date_time.weekday().to_sunday_one_offset() as Ordinal,
+            )
             && self.fields.hours.includes(date_time.hour() as Ordinal)
             && self.fields.minutes.includes(date_time.minute() as Ordinal)
             && self.fields.seconds.includes(date_time.second() as Ordinal)
@@ -151,13 +147,27 @@ impl Schedule {
         &self.fields.months
     }
 
-    /// Returns a [TimeUnitSpec] describing the days of the month included in this [Schedule].
+    /// Returns a [TimeUnitSpec] describing the days of the month in this
+    /// [Schedule]'s day-of-month field.
+    ///
+    /// When a day matching either day field matches (see
+    /// [`DayMatching::Either`]), the schedule can also fire on other days of
+    /// the month, those that fall on a day of the week in
+    /// [`Schedule::days_of_week`].
+    ///
+    /// [`DayMatching::Either`]: crate::DayMatching::Either
     pub fn days_of_month(&self) -> &impl TimeUnitSpec {
         &self.fields.days_of_month
     }
 
-    /// The days of the week this schedule fires on, as [`Weekday`] values.
+    /// The days of the week in this schedule's day-of-week field, as
+    /// [`Weekday`] values.
     ///
+    /// When a day matching either day field matches (see
+    /// [`DayMatching::Either`]), the schedule can also fire on other days of
+    /// the week, on the days of the month in [`Schedule::days_of_month`].
+    ///
+    /// [`DayMatching::Either`]: crate::DayMatching::Either
     /// [`Weekday`]: jiff::civil::Weekday
     pub fn days_of_week(&self) -> WeekdaySet {
         WeekdaySet::new(&self.fields.days_of_week)
@@ -209,9 +219,25 @@ pub struct ScheduleFields {
     pub(crate) hours: Hours,
     pub(crate) minutes: Minutes,
     pub(crate) seconds: Seconds,
+    /// Whether a day matching either day field matches, rather than only a
+    /// day matching both. Set only when the dialect says so and both fields
+    /// restrict the days.
+    pub(crate) either_day_field: bool,
 }
 
 impl ScheduleFields {
+    /// Whether the day fields allow the day `day_of_month`, which falls on
+    /// `day_of_week` (counting Sunday as 1).
+    pub(crate) fn includes_day(&self, day_of_month: Ordinal, day_of_week: Ordinal) -> bool {
+        let by_month = self.days_of_month.includes(day_of_month);
+        let by_week = self.days_of_week.includes(day_of_week);
+        if self.either_day_field {
+            by_month || by_week
+        } else {
+            by_month && by_week
+        }
+    }
+
     pub(crate) fn new(
         seconds: Seconds,
         minutes: Minutes,
@@ -229,6 +255,7 @@ impl ScheduleFields {
             hours,
             minutes,
             seconds,
+            either_day_field: false,
         }
     }
 }
@@ -533,10 +560,11 @@ mod test {
     #[test]
     fn schedule_is_small_and_needs_no_allocation_to_clone() {
         // Six fields of one `u64` each, the years (a pointer to the shared
-        // named years, or null for every year), and the shared source (a
-        // pointer and a length).
-        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8);
-        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 16);
+        // named years, or null for every year), the flag for combining the
+        // day fields (padded to a word), and the shared source (a pointer
+        // and a length).
+        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8 + 8);
+        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 8 + 16);
         let schedule = Dialect::lenient_quartz()
             .parse("0 30 9 * * Mon-Fri")
             .unwrap();

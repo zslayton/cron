@@ -13,7 +13,7 @@
 //! The reference only handles fixed offsets. Daylight-saving behavior is
 //! covered by the golden-file test in `tests/golden.rs`.
 
-use cron::{Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
 use jiff::civil::{date, Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
@@ -27,6 +27,7 @@ fn lenient_quartz() -> Dialect {
         .seconds(Presence::Required)
         .years(Presence::Optional)
         .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .day_matching(DayMatching::Both)
         .build()
 }
 
@@ -107,12 +108,27 @@ fn expression(rng: &mut Rng) -> String {
     parts.join(" ")
 }
 
+/// Whether a day matching either day field matches, rather than only a day
+/// matching both: with `DayMatching::Either`, when neither day field starts
+/// with `*` or `?`, as in cronie. Expressions here start with a seconds
+/// field, so the day fields are the fourth and sixth.
+fn either_day_field(day_matching: DayMatching, expression: &str) -> bool {
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    let restricts = |field: &str| !field.starts_with('*') && !field.starts_with('?');
+    day_matching == DayMatching::Either && restricts(fields[3]) && restricts(fields[5])
+}
+
 /// Whether the local calendar date matches the year, month and day fields.
-fn date_matches(schedule: &Schedule, day: Date) -> bool {
+fn date_matches(schedule: &Schedule, either: bool, day: Date) -> bool {
+    let by_month = schedule.days_of_month().includes(day.day() as u32);
+    let by_week = schedule.days_of_week().includes(day.weekday());
     schedule.years().includes(day.year() as u32)
         && schedule.months().includes(day.month() as u32)
-        && schedule.days_of_month().includes(day.day() as u32)
-        && schedule.days_of_week().includes(day.weekday())
+        && if either {
+            by_month || by_week
+        } else {
+            by_month && by_week
+        }
 }
 
 /// The local time `hour:minute:second` on `day`.
@@ -170,7 +186,7 @@ const LAST_YEAR: i16 = 3000;
 
 /// The first matching local time strictly after `after`, or `None` if there
 /// is none before the end of 3000.
-fn reference_next(schedule: &Schedule, after: DateTime) -> Option<DateTime> {
+fn reference_next(schedule: &Schedule, either: bool, after: DateTime) -> Option<DateTime> {
     let mut day = after.date();
     while day.year() <= LAST_YEAR {
         if !schedule.years().includes(day.year() as u32) {
@@ -180,7 +196,7 @@ fn reference_next(schedule: &Schedule, after: DateTime) -> Option<DateTime> {
             // Skip to the first day of the next month.
             day = day.last_of_month().tomorrow().ok()?;
         } else {
-            if date_matches(schedule, day) {
+            if date_matches(schedule, either, day) {
                 if let Some(t) = first_on_day_after(schedule, day, after) {
                     return Some(t);
                 }
@@ -193,7 +209,7 @@ fn reference_next(schedule: &Schedule, after: DateTime) -> Option<DateTime> {
 
 /// The last matching local time strictly before `before`, or `None` if there
 /// is none since the start of 1970.
-fn reference_prev(schedule: &Schedule, before: DateTime) -> Option<DateTime> {
+fn reference_prev(schedule: &Schedule, either: bool, before: DateTime) -> Option<DateTime> {
     let mut day = before.date();
     while day.year() >= FIRST_YEAR {
         if !schedule.years().includes(day.year() as u32) {
@@ -203,7 +219,7 @@ fn reference_prev(schedule: &Schedule, before: DateTime) -> Option<DateTime> {
             // Skip to the last day of the previous month.
             day = day.first_of_month().yesterday().ok()?;
         } else {
-            if date_matches(schedule, day) {
+            if date_matches(schedule, either, day) {
                 if let Some(t) = last_on_day_before(schedule, day, before) {
                     return Some(t);
                 }
@@ -217,6 +233,7 @@ fn reference_prev(schedule: &Schedule, before: DateTime) -> Option<DateTime> {
 /// Checks one direction from `start`, following up to `steps` results.
 fn check_direction(
     schedule: &Schedule,
+    either: bool,
     expression: &str,
     start: ZonedDateTime,
     forward: bool,
@@ -232,9 +249,9 @@ fn check_direction(
     for step in 0..steps {
         let actual = iter.next();
         let expected = if forward {
-            reference_next(schedule, expected_from)
+            reference_next(schedule, either, expected_from)
         } else {
-            reference_prev(schedule, expected_from)
+            reference_prev(schedule, either, expected_from)
         };
         assert_eq!(
             actual.map(|a| a.datetime()),
@@ -250,12 +267,30 @@ fn check_direction(
 
 #[test]
 fn search_matches_brute_force_reference() {
-    let mut rng = Rng(0x5EED_CAFE_F00D_0001);
+    check_random_schedules(DayMatching::Both, 0x5EED_CAFE_F00D_0001);
+}
+
+#[test]
+fn search_matches_brute_force_reference_when_either_day_field_matches() {
+    check_random_schedules(DayMatching::Either, 0x5EED_CAFE_F00D_0003);
+}
+
+/// Compares the search with the reference for random expressions, read with
+/// Quartz's fields and numbering and the given rule for the day fields.
+fn check_random_schedules(day_matching: DayMatching, seed: u64) {
+    let dialect = Dialect::builder()
+        .seconds(Presence::Required)
+        .years(Presence::Optional)
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .day_matching(day_matching)
+        .build();
+    let mut rng = Rng(seed);
     let offsets = [0, 5 * 3600 + 1800, -3 * 3600];
     let mut checked = 0;
     for _ in 0..2000 {
         let expression = expression(&mut rng);
-        let schedule = match lenient_quartz().parse(&expression) {
+        let either = either_day_field(day_matching, &expression);
+        let schedule = match dialect.parse(&expression) {
             Ok(schedule) => schedule,
             // The generator can produce ranges the parser rejects (for
             // example a step larger than the field); those are not
@@ -283,8 +318,8 @@ fn search_matches_brute_force_reference() {
                 .timestamp();
             let start = (year_start + SignedDuration::from_secs(seconds_into_year as i64))
                 .to_zoned_datetime(TimeZone::fixed(offset));
-            check_direction(&schedule, &expression, start.clone(), true, 4);
-            check_direction(&schedule, &expression, start, false, 4);
+            check_direction(&schedule, either, &expression, start.clone(), true, 4);
+            check_direction(&schedule, either, &expression, start, false, 4);
             checked += 1;
         }
     }
@@ -320,12 +355,12 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
         // Half of the time, move each end onto a fire time, so that whether
         // an end is included matters.
         if rng.range(0, 1) == 1 {
-            if let Some(t) = reference_next(&schedule, one_second_before(start)) {
+            if let Some(t) = reference_next(&schedule, false, one_second_before(start)) {
                 start = t;
             }
         }
         if rng.range(0, 1) == 1 {
-            if let Some(t) = reference_prev(&schedule, end + SignedDuration::from_secs(1)) {
+            if let Some(t) = reference_prev(&schedule, false, end + SignedDuration::from_secs(1)) {
                 end = t;
             }
         }
@@ -340,7 +375,7 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
         } else {
             start
         };
-        while let Some(t) = reference_next(&schedule, from) {
+        while let Some(t) = reference_next(&schedule, false, from) {
             if t > end || (t == end && !include_end) || expected.len() > 300 {
                 break;
             }
