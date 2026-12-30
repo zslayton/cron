@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
-use crate::dialect::{Dialect, WeekdayNumbering};
+use crate::dialect::{Dialect, Layout, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
@@ -57,6 +57,12 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         )
         .into());
     }
+    if expression.trim_start().starts_with('@') && dialect.strictness() == Strictness::Quartz {
+        return Err(ErrorKind::Expression(
+            "Quartz does not accept shortcuts such as '@daily'".to_string(),
+        )
+        .into());
+    }
     if expression.trim_start().starts_with('@') {
         return shorthand
             .parse(expression)
@@ -68,6 +74,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         .parse(expression)
         .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
     let layout = dialect.layout(fields.len())?;
+    check_strict_syntax(dialect.strictness(), &fields, layout)?;
     let mut fields = fields.into_iter();
     let mut next = || {
         fields
@@ -104,6 +111,77 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         days_of_week,
         years,
     ))
+}
+
+/// Rejects syntax that the implementation a strict dialect follows doesn't
+/// accept. Lenient dialects accept everything the grammar does.
+fn check_strict_syntax(
+    strictness: Strictness,
+    fields: &[Field],
+    layout: Layout,
+) -> Result<(), Error> {
+    let implementation = match strictness {
+        Strictness::Lenient => return Ok(()),
+        Strictness::Crontab => "a crontab",
+        Strictness::Quartz => "Quartz",
+    };
+    let error = |message: String| Err(ErrorKind::Expression(message).into());
+
+    for field in fields {
+        for root_specifier in &field.specifiers {
+            for name in root_specifier.names() {
+                if name.len() != 3 {
+                    return error(format!(
+                        "{implementation} accepts only three-letter names, such as 'mon' or \
+                         'jan'; found '{name}'"
+                    ));
+                }
+            }
+            match root_specifier {
+                RootSpecifier::Period(Specifier::Point(_), _)
+                    if strictness == Strictness::Crontab =>
+                {
+                    return error(
+                        "a crontab does not accept a step after a single value, as in '5/10'; \
+                         use a range, as in '5-59/10'"
+                            .to_string(),
+                    );
+                }
+                _ if root_specifier.has_any() && strictness == Strictness::Crontab => {
+                    return error("a crontab does not accept '?'; use '*'".to_string());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if strictness == Strictness::Quartz {
+        let is_lone_any = |field: &Field| {
+            matches!(
+                field.specifiers.as_slice(),
+                [RootSpecifier::Specifier(Specifier::Any)]
+            )
+        };
+        let any_with_others = fields.iter().any(|field| {
+            !is_lone_any(field) && field.specifiers.iter().any(RootSpecifier::has_any)
+        });
+        if any_with_others {
+            return error("Quartz accepts '?' only on its own in a field".to_string());
+        }
+        // The day-of-month field comes third after any seconds field, and the
+        // day-of-week field fifth.
+        let first = usize::from(layout.seconds);
+        let day_of_month = is_lone_any(&fields[first + 2]);
+        let day_of_week = is_lone_any(&fields[first + 4]);
+        if day_of_month == day_of_week {
+            return error(
+                "Quartz requires '?' in exactly one of the day-of-month and day-of-week \
+                 fields, as in '0 0 12 * * ?' or '0 0 12 ? * MON-FRI'"
+                    .to_string(),
+            );
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -290,9 +368,10 @@ fn shorthand(i: &mut &str) -> winnow::Result<ScheduleFields> {
 mod test {
     use super::*;
 
-    /// Most of these tests use expressions with a seconds field.
+    /// Most of these tests use expressions with a seconds field, read
+    /// leniently.
     fn parse_quartz(expression: &str) -> Result<ScheduleFields, Error> {
-        parse(&Dialect::quartz(), expression)
+        parse(&Dialect::quartz_layout(), expression)
     }
 
     #[test]

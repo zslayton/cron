@@ -324,7 +324,7 @@ mod test {
     #[test]
     fn test_after_and_before() {
         let expression = "0 5,13,40-42 17 1 Jan *";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
 
         let next = schedule.after(now_utc()).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
@@ -361,7 +361,7 @@ mod test {
         // Triggers on 2022-06-01. Note that the month and day are smaller than
         // the month and day in `starting_point`.
         let expression = "0 5 17 1 6 ? 2022".to_string();
-        let schedule = Dialect::quartz().parse(&expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(&expression).unwrap();
         let next = schedule.after(starting_point).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
@@ -375,20 +375,20 @@ mod test {
         // Triggers on 2021-10-27. Note that the month and day are larger than
         // the month and day in `starting_point`.
         let expression = "0 5 17 27 10 ? 2021".to_string();
-        let schedule = Dialect::quartz().parse(&expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(&expression).unwrap();
         let prev = schedule.before(starting_point).next();
         assert_eq!(prev, Some(utc(2021, 10, 27, 17, 5, 0)));
 
         // The last fire time of an earlier year must not be bounded by the
         // starting month, day and time either.
-        let schedule = Dialect::quartz().parse("0 0 12 * * * 2020").unwrap();
+        let schedule = Dialect::quartz_layout().parse("0 0 12 * * * 2020").unwrap();
         let starting_point = utc(2027, 5, 9, 18, 28, 50);
         let prev = schedule.before(starting_point).next();
         assert_eq!(prev, Some(utc(2020, 12, 31, 12, 0, 0)));
 
         // An earlier year must not be skipped when the starting month is not
         // part of the schedule.
-        let schedule = Dialect::quartz()
+        let schedule = Dialect::quartz_layout()
             .parse("0 0 0 1 May,Aug-Dec * 1970/10")
             .unwrap();
         let starting_point = utc(2025, 1, 31, 1, 1, 36);
@@ -399,7 +399,7 @@ mod test {
     #[test]
     fn test_before() {
         let expression = "0 5,13,40-42 17 1 Jan *";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let prev = schedule.before(now_utc()).next();
         println!("PREV FROM for {} {:?}", expression, prev);
         assert!(prev.is_some());
@@ -408,7 +408,7 @@ mod test {
     #[test]
     fn test_after() {
         let expression = "0 5,13,40-42 17 1 Jan *";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let next = schedule.after(now_utc()).next();
         println!("NEXT AFTER for {} {:?}", expression, next);
         assert!(next.is_some());
@@ -417,7 +417,7 @@ mod test {
     #[test]
     fn test_upcoming_utc() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let mut upcoming = schedule.upcoming(TimeZone::UTC);
         let next1 = upcoming.next();
         assert!(next1.is_some());
@@ -433,7 +433,7 @@ mod test {
     #[test]
     fn test_fire_times_before_now_utc() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let now = now_utc();
         let prev: Vec<_> = schedule.fire_times(..&now).rev().take(3).collect();
         assert_eq!(prev.len(), 3);
@@ -443,7 +443,7 @@ mod test {
     #[test]
     fn test_upcoming_local() {
         let expression = "0 0,30 0,6,12,18 1,15 Jan-March Thurs";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let mut upcoming = schedule.upcoming(TimeZone::system());
         let next1 = upcoming.next();
         assert!(next1.is_some());
@@ -459,7 +459,7 @@ mod test {
     #[test]
     fn test_schedule_to_string() {
         let expression = "* 1,2,3 * * * *";
-        let schedule: Schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule: Schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let result = String::from(schedule);
         assert_eq!(expression, result);
     }
@@ -468,7 +468,7 @@ mod test {
     fn test_display_schedule() {
         use std::fmt::Write;
         let expression = "@monthly";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = Dialect::quartz_layout().parse(expression).unwrap();
         let mut result = String::new();
         write!(result, "{}", schedule).unwrap();
         assert_eq!(expression, result);
@@ -476,13 +476,14 @@ mod test {
 
     #[test]
     fn test_valid_from_str() {
-        let schedule = Dialect::quartz().parse("0 0,30 0,6,12,18 1,15 Jan-March Thurs");
+        let schedule = Dialect::quartz_layout().parse("0 0,30 0,6,12,18 1,15 Jan-March Thurs");
         schedule.unwrap();
     }
 
     #[test]
     fn test_invalid_from_str() {
-        let schedule = Dialect::quartz().parse("cheesecake 0,30 0,6,12,18 1,15 Jan-March Thurs");
+        let schedule =
+            Dialect::quartz_layout().parse("cheesecake 0,30 0,6,12,18 1,15 Jan-March Thurs");
         assert!(schedule.is_err());
     }
 
@@ -494,7 +495,9 @@ mod test {
             .unwrap()
             .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
-        let schedule = Dialect::quartz().parse("* * * * * Sat,Sun *").unwrap();
+        let schedule = Dialect::quartz_layout()
+            .parse("* * * * * Sat,Sun *")
+            .unwrap();
         let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
     }
@@ -507,7 +510,9 @@ mod test {
             .unwrap()
             .checked_add(SignedDuration::from_hours(1)) // puts it in the middle of the DST transition
             .unwrap();
-        let schedule = Dialect::quartz().parse("* * * * * Sat,Sun *").unwrap();
+        let schedule = Dialect::quartz_layout()
+            .parse("* * * * * Sat,Sun *")
+            .unwrap();
         let prev = schedule.before(&dt).nth(1).unwrap();
         assert!(prev < dt); // test is ensuring line above does not panic
     }
@@ -518,7 +523,7 @@ mod test {
             .parse::<Timestamp>()
             .unwrap()
             .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(8)));
-        let schedule = Dialect::quartz().parse("0 0 0 * * * 2100").unwrap();
+        let schedule = Dialect::quartz_layout().parse("0 0 0 * * * 2100").unwrap();
         let next = schedule.after(&dt).next().unwrap();
         assert!(next > dt); // test is ensuring line above does not panic
     }
@@ -530,17 +535,19 @@ mod test {
         // pointer and a length).
         assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8);
         assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 16);
-        let schedule = Dialect::quartz().parse("0 30 9 * * Mon-Fri").unwrap();
+        let schedule = Dialect::quartz_layout()
+            .parse("0 30 9 * * Mon-Fri")
+            .unwrap();
         let clone = schedule.clone();
         assert!(Arc::ptr_eq(&schedule.source, &clone.source));
     }
 
     #[test]
     fn test_time_unit_spec_equality() {
-        let schedule_1 = Dialect::quartz().parse("@weekly").unwrap();
-        let schedule_2 = Dialect::quartz().parse("0 0 0 * * 1 *").unwrap();
-        let schedule_3 = Dialect::quartz().parse("0 0 0 * * 1-7 *").unwrap();
-        let schedule_4 = Dialect::quartz().parse("0 0 0 * * * *").unwrap();
+        let schedule_1 = Dialect::quartz_layout().parse("@weekly").unwrap();
+        let schedule_2 = Dialect::quartz_layout().parse("0 0 0 * * 1 *").unwrap();
+        let schedule_3 = Dialect::quartz_layout().parse("0 0 0 * * 1-7 *").unwrap();
+        let schedule_4 = Dialect::quartz_layout().parse("0 0 0 * * * *").unwrap();
         assert_ne!(schedule_1, schedule_2);
         assert!(schedule_1.timeunitspec_eq(&schedule_2));
         assert!(schedule_3.timeunitspec_eq(&schedule_4));
@@ -552,7 +559,7 @@ mod test {
             .at(23, 30, 0, 0)
             .in_tz("America/Chicago")
             .unwrap();
-        let schedule = Dialect::quartz().parse("0 0 * * * * *").unwrap();
+        let schedule = Dialect::quartz_layout().parse("0 0 * * * * *").unwrap();
         let times = schedule
             .after(dt)
             .map(|x| x.strftime("%Y-%m-%d %H:%M:%S %Z").to_string())
@@ -575,7 +582,7 @@ mod test {
             .at(3, 30, 0, 0)
             .in_tz("America/Chicago")
             .unwrap();
-        let schedule = Dialect::quartz().parse("0 0 * * * * *").unwrap();
+        let schedule = Dialect::quartz_layout().parse("0 0 * * * * *").unwrap();
         let times = schedule
             .fire_times(..dt)
             .rev()

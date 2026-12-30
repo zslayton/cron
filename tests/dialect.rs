@@ -7,6 +7,16 @@ use jiff::ZonedDateTime;
 use std::str::FromStr;
 use Presence::{Forbidden, Optional, Required};
 
+/// Quartz's fields and day numbering, read leniently: `?` is optional, as in
+/// versions 0.18 and earlier.
+fn quartz_layout() -> Dialect {
+    Dialect::builder()
+        .seconds(Required)
+        .years(Optional)
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build()
+}
+
 fn dialect(seconds: Presence, years: Presence) -> Dialect {
     Dialect::builder().seconds(seconds).years(years).build()
 }
@@ -37,7 +47,7 @@ fn default_dialect_matches_from_str() {
 fn six_or_seven_fields_need_another_dialect() {
     let hint = "; to read a seconds field, as in Quartz, use `Dialect::quartz()` \
                 or `Dialect::builder().seconds(..)`";
-    for (expression, count) in [("0 30 9 * * Mon-Fri", 6), ("0 30 9 * * Mon-Fri 2030", 7)] {
+    for (expression, count) in [("0 30 9 ? * Mon-Fri", 6), ("0 30 9 ? * Mon-Fri 2030", 7)] {
         let error = Schedule::from_str(expression).unwrap_err();
         assert_eq!(
             error.to_string(),
@@ -77,11 +87,11 @@ fn default_numbers_sunday_as_zero_or_seven() {
 #[test]
 fn quartz_numbers_sunday_as_one() {
     let start = utc(2024, 3, 1, 12, 0, 0);
-    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    let quartz = Dialect::quartz().parse("0 0 12 ? * 2-6").unwrap();
     let crontab = Schedule::from_str("0 12 * * 1-5").unwrap();
     assert!(quartz.timeunitspec_eq(&crontab));
     assert_eq!(after(&quartz, &start, 5), after(&crontab, &start, 5));
-    assert!(Dialect::quartz().parse("0 0 12 * * 0").is_err());
+    assert!(Dialect::quartz().parse("0 0 12 ? * 0").is_err());
 }
 
 #[test]
@@ -93,7 +103,7 @@ fn numbering_can_be_chosen_separately_from_the_layout() {
     let schedule = crontab_numbers_with_seconds
         .parse("0 0 12 * * 1-5")
         .unwrap();
-    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    let quartz = Dialect::quartz().parse("0 0 12 ? * 2-6").unwrap();
     assert!(schedule.timeunitspec_eq(&quartz));
 }
 
@@ -197,7 +207,7 @@ fn field_count_errors_name_the_allowed_counts() {
 fn days_of_week_are_the_same_weekdays_in_every_numbering() {
     use jiff::civil::Weekday::*;
     let crontab = Schedule::from_str("0 12 * * 1-5").unwrap();
-    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    let quartz = Dialect::quartz().parse("0 0 12 ? * 2-6").unwrap();
     assert_eq!(crontab.days_of_week(), quartz.days_of_week());
     assert!(crontab
         .days_of_week()
@@ -206,4 +216,130 @@ fn days_of_week_are_the_same_weekdays_in_every_numbering() {
 
     let sundays = Schedule::from_str("0 12 * * 0,7").unwrap();
     assert!(sundays.days_of_week().iter().eq([Sunday]));
+}
+
+/// The message of the error from parsing `expression` with `dialect`.
+fn error(dialect: &Dialect, expression: &str) -> String {
+    match dialect.parse(expression) {
+        Ok(_) => panic!("{expression} parsed with {dialect:?}"),
+        Err(error) => error.to_string(),
+    }
+}
+
+#[test]
+fn crontab_accepts_crontab_syntax_with_the_default_meaning() {
+    for expression in [
+        "*/5 * * * *",
+        "0 9-17/2 * * mon-fri",
+        "0 0 1,15 jan,JUL *",
+        "30 4 * * 0,7",
+        "0 12 * * mon-fri/2",
+        "0 12 * * 5-0",
+        "@yearly",
+        "@annually",
+        "@monthly",
+        "@weekly",
+        "@daily",
+        "@midnight",
+        "@hourly",
+    ] {
+        let crontab = Dialect::crontab().parse(expression).unwrap();
+        let default = Schedule::from_str(expression).unwrap();
+        assert!(crontab.timeunitspec_eq(&default), "{expression}");
+    }
+}
+
+#[test]
+fn crontab_rejects_what_cronie_rejects() {
+    let crontab = Dialect::crontab();
+    assert_eq!(
+        error(&crontab, "0 12 ? * mon"),
+        "a crontab does not accept '?'; use '*'"
+    );
+    assert_eq!(
+        error(&crontab, "0 12 * * monday"),
+        "a crontab accepts only three-letter names, such as 'mon' or 'jan'; found 'monday'"
+    );
+    assert_eq!(
+        error(&crontab, "0 12 * * tues-thurs"),
+        "a crontab accepts only three-letter names, such as 'mon' or 'jan'; found 'tues'"
+    );
+    assert_eq!(
+        error(&crontab, "0 12 1 january *"),
+        "a crontab accepts only three-letter names, such as 'mon' or 'jan'; found 'january'"
+    );
+    assert_eq!(
+        error(&crontab, "5/10 * * * *"),
+        "a crontab does not accept a step after a single value, as in '5/10'; use a range, \
+         as in '5-59/10'"
+    );
+    assert!(crontab.parse("@reboot").is_err());
+    assert!(crontab.parse("0 0 12 * * *").is_err());
+    // The default accepts all of these, since their meaning is unambiguous.
+    for expression in [
+        "0 12 ? * mon",
+        "0 12 * * monday",
+        "0 12 * * tues-thurs",
+        "5/10 * * * *",
+    ] {
+        assert!(Schedule::from_str(expression).is_ok(), "{expression}");
+    }
+}
+
+#[test]
+fn ranges_ending_with_sunday_as_0_wrap_around() {
+    use jiff::civil::Weekday::*;
+    for dialect in [Dialect::default(), Dialect::crontab()] {
+        for expression in ["0 12 * * 5-0", "0 12 * * fri-sun", "0 12 * * 5-7"] {
+            let days = dialect.parse(expression).unwrap().days_of_week();
+            assert!(days.iter().eq([Sunday, Friday, Saturday]), "{expression}");
+        }
+    }
+    // Only a range that ends with 0 wraps; other backward ranges are errors.
+    assert!(Schedule::from_str("0 12 * * 5-1").is_err());
+    // Quartz numbers Sunday as 1, so nothing wraps.
+    assert!(Dialect::quartz().parse("0 0 12 ? * 6-1").is_err());
+}
+
+#[test]
+fn quartz_accepts_quartz_syntax() {
+    for expression in [
+        "0 0 12 * * ?",
+        "0 0 12 ? * MON-FRI",
+        "0 15 10 ? * 6",
+        "0 0/5 14 * * ?",
+        "0 0 12 ? JAN-MAR MON 2030",
+        "0 0 12 1 * ? 2030-2040",
+    ] {
+        assert!(Dialect::quartz().parse(expression).is_ok(), "{expression}");
+    }
+    // `?` means any day, as `*` does in the lenient dialect with Quartz's
+    // layout.
+    let quartz = Dialect::quartz().parse("0 0 12 ? * MON-FRI").unwrap();
+    let lenient = quartz_layout().parse("0 0 12 * * MON-FRI").unwrap();
+    assert!(quartz.timeunitspec_eq(&lenient));
+}
+
+#[test]
+fn quartz_rejects_what_quartz_rejects() {
+    let quartz = Dialect::quartz();
+    let needs_one_question_mark = "Quartz requires '?' in exactly one of the day-of-month and \
+                                   day-of-week fields, as in '0 0 12 * * ?' or '0 0 12 ? * MON-FRI'";
+    assert_eq!(error(&quartz, "0 0 12 * * *"), needs_one_question_mark);
+    assert_eq!(error(&quartz, "0 0 12 1 * MON"), needs_one_question_mark);
+    assert_eq!(error(&quartz, "0 0 12 ? * ?"), needs_one_question_mark);
+    assert_eq!(
+        error(&quartz, "0 0 12 ?/2 * MON"),
+        "Quartz accepts '?' only on its own in a field"
+    );
+    assert_eq!(
+        error(&quartz, "@daily"),
+        "Quartz does not accept shortcuts such as '@daily'"
+    );
+    assert_eq!(
+        error(&quartz, "0 0 12 ? * MONDAY"),
+        "Quartz accepts only three-letter names, such as 'mon' or 'jan'; found 'MONDAY'"
+    );
+    assert!(quartz.parse("0 0 12 ? * 0").is_err());
+    assert!(quartz.parse("0 12 * * ?").is_err());
 }

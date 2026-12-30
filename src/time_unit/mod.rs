@@ -65,7 +65,7 @@ impl DoubleEndedIterator for OrdinalRangeIter<'_> {
 /// use cron::{Dialect, TimeUnitSpec};
 /// use std::ops::Bound::{Included,Excluded};
 ///
-/// let expression = "* * * * * * 2015-2044";
+/// let expression = "* * * * * ? 2015-2044";
 /// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
 ///
 /// // Membership
@@ -97,7 +97,7 @@ pub trait TimeUnitSpec {
     /// ```
     /// use cron::{Dialect, TimeUnitSpec};
     ///
-    /// let expression = "* * * * * * 2015-2044";
+    /// let expression = "* * * * * ? 2015-2044";
     /// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
     ///
     /// // Membership
@@ -235,6 +235,14 @@ where
         self.ordinals().len() == max_supported_ordinals
     }
 
+    /// The end of a range from `start` to `end`. A field can override this
+    /// to let a range wrap around, as a crontab's `5-0` (Friday to Sunday)
+    /// does.
+    fn range_end(start: Ordinal, end: Ordinal) -> Ordinal {
+        let _ = start;
+        end
+    }
+
     /// Whether the field accepts `?`, which means every value.
     fn accepts_any() -> bool {
         false
@@ -296,6 +304,7 @@ where
             .into()),
             Point(ordinal) => Ok(ordinal..=ordinal),
             Range(start, end) => {
+                let end = Self::range_end(start, end);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
@@ -309,7 +318,7 @@ where
             }
             NamedRange(ref start_name, ref end_name) => {
                 let start = Self::ordinal_from_name(start_name)?;
-                let end = Self::ordinal_from_name(end_name)?;
+                let end = Self::range_end(start, Self::ordinal_from_name(end_name)?);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(

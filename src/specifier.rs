@@ -31,3 +31,25 @@ impl From<Specifier> for RootSpecifier {
         Self::Specifier(specifier)
     }
 }
+
+impl RootSpecifier {
+    /// The names this specifier uses, such as `mon` and `fri` in `mon-fri/2`.
+    pub fn names(&self) -> Vec<&str> {
+        let specifier = match self {
+            RootSpecifier::NamedPoint(name) => return vec![name.as_str()],
+            RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _) => specifier,
+        };
+        match specifier {
+            Specifier::NamedRange(start, end) => vec![start.as_str(), end.as_str()],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether this specifier uses `?`, alone or as the start of a step.
+    pub fn has_any(&self) -> bool {
+        matches!(
+            self,
+            RootSpecifier::Specifier(Specifier::Any) | RootSpecifier::Period(Specifier::Any, _)
+        )
+    }
+}

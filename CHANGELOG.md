@@ -19,19 +19,46 @@ accept.
 
 An expression with six or seven fields is now rejected with an error that
 names `Dialect::quartz()`, so no 0.18 expression is silently read with a
-different meaning. To keep the 0.18 behavior, parse with `Dialect::quartz()`:
+different meaning. There are two ways to keep reading 0.18 expressions:
 
-```rust
-let schedule = Dialect::quartz().parse("0 30 9 ? * 2-6")?;
-```
+- `Dialect::quartz()` reads Quartz's syntax exactly. Quartz requires `?` in
+  exactly one of the day-of-month and day-of-week fields, accepts only
+  three-letter names, and has no shortcuts such as `@daily`, so some 0.18
+  expressions need small changes, such as `0 0 12 * * *` becoming
+  `0 0 12 * * ?`:
+
+  ```rust
+  let schedule = Dialect::quartz().parse("0 30 9 ? * 2-6")?;
+  ```
+
+- A dialect with Quartz's fields and numbering reads every 0.18 expression
+  unchanged, with the same meaning:
+
+  ```rust
+  let like_0_18 = Dialect::builder()
+      .seconds(Presence::Required)
+      .years(Presence::Optional)
+      .weekday_numbering(WeekdayNumbering::SundayIsOne)
+      .build();
+  let schedule = like_0_18.parse("0 0 12 * * *")?;
+  ```
 
 ### Added
 
 - `Dialect`, which states the conventions an expression is read with, built
   with `Dialect::builder()`: whether expressions have a seconds field and a
   year field (`Presence::Forbidden`, `Optional` or `Required`) and how the
-  days of the week are numbered (`WeekdayNumbering`). `Dialect::quartz()`
-  reads expressions as 0.18 did by default ([#173]).
+  days of the week are numbered (`WeekdayNumbering`) ([#173]). Dialects built
+  this way accept every syntax whose meaning is unambiguous, as the default
+  does.
+- `Dialect::crontab()` and `Dialect::quartz()`, which follow cronie's crontab
+  parser and Quartz's `CronExpression` exactly, rejecting syntax those
+  implementations don't accept: for a crontab, `?`, names longer than three
+  letters, and a step after a single value such as `5/10`; for Quartz, a
+  missing or extra `?` in the day fields, names longer than three letters,
+  and shortcuts.
+- In crontab numbering, a day-of-week range that ends with 0 ends with
+  Sunday, so `5-0` and `fri-sun` run from Friday to Sunday, as in cronie.
 - `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
 - With the `serde` feature, the `cron::serde` module:
   `#[serde(with = "cron::serde::quartz")]` reads a field with

@@ -36,9 +36,13 @@ pub enum WeekdayNumbering {
 /// [`Dialect::default`] reads expressions as a crontab does: five fields
 /// (minutes, hours, day of month, month and day of week), with Sunday as 0
 /// or 7. [`Schedule`]'s [`FromStr`] and [`TryFrom`] implementations use it.
-/// [`Dialect::quartz`] reads expressions with a seconds field and an
-/// optional year, with Sunday as 1. [`Dialect::builder`] starts from the
-/// default conventions and changes the ones given.
+/// It also accepts syntax from other dialects whose meaning is unambiguous,
+/// such as `?` and full day names.
+///
+/// [`Dialect::crontab`] and [`Dialect::quartz`] follow those implementations
+/// exactly, and reject syntax they don't accept. [`Dialect::builder`] starts
+/// from the default conventions and changes the ones given; the dialects it
+/// builds are lenient, like the default.
 ///
 /// ```
 /// use cron::{Dialect, Presence, Schedule};
@@ -70,10 +74,10 @@ pub enum WeekdayNumbering {
 /// of each matching minute. When it has no year field, they fire in every
 /// year.
 ///
-/// Every dialect accepts `?` in the day-of-month and day-of-week fields,
-/// meaning any day, and the shortcuts `@yearly` (or `@annually`), `@monthly`,
-/// `@weekly`, `@daily` (or `@midnight`) and `@hourly`. `@reboot` is rejected,
-/// since it names no times.
+/// The default and built dialects accept `?` in the day-of-month and
+/// day-of-week fields, meaning any day, and the shortcuts `@yearly` (or
+/// `@annually`), `@monthly`, `@weekly`, `@daily` (or `@midnight`) and
+/// `@hourly`. Every dialect rejects `@reboot`, since it names no times.
 ///
 /// [`FromStr`]: std::str::FromStr
 #[derive(Clone, Debug, PartialEq, Eq, Hash, bon::Builder)]
@@ -90,6 +94,21 @@ pub struct Dialect {
     /// [`WeekdayNumbering::SundayIsZero`].
     #[builder(default = WeekdayNumbering::SundayIsZero)]
     weekday_numbering: WeekdayNumbering,
+    // Presets that match an implementation exactly also reject syntax that
+    // implementation doesn't accept. Built dialects are always lenient.
+    #[builder(skip = Strictness::Lenient)]
+    strictness: Strictness,
+}
+
+/// Which implementation's syntax a dialect follows exactly, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Strictness {
+    /// Accept every syntax whose meaning is unambiguous.
+    Lenient,
+    /// Accept only what cronie's crontab parser accepts.
+    Crontab,
+    /// Accept only what Quartz's `CronExpression` accepts.
+    Quartz,
 }
 
 impl Default for Dialect {
@@ -99,12 +118,64 @@ impl Default for Dialect {
 }
 
 impl Dialect {
-    /// Quartz's conventions: a seconds field, an optional year field, and
-    /// Sunday as 1.
+    /// Exactly the syntax of a crontab, as cronie reads it: five fields,
+    /// with Sunday as 0 or 7, and three-letter names such as `mon` and
+    /// `jan`.
     ///
-    /// This dialect reads the same expressions, with the same meaning, as
-    /// `Schedule::from_str` did in versions 0.18 and earlier.
+    /// Unlike [`Dialect::default`], this dialect rejects syntax that a
+    /// crontab doesn't accept: `?`, full names such as `monday`, and a step
+    /// after a single value, as in `5/10`. It accepts the shortcuts
+    /// `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`
+    /// and `@hourly`.
+    pub fn crontab() -> Dialect {
+        Dialect {
+            strictness: Strictness::Crontab,
+            ..Dialect::default()
+        }
+    }
+
+    /// Exactly the syntax of Quartz's `CronExpression`: a seconds field, an
+    /// optional year field, Sunday as 1, and three-letter names such as
+    /// `MON` and `JAN`.
+    ///
+    /// Quartz requires `?` in exactly one of the day-of-month and
+    /// day-of-week fields, as in `0 0 12 * * ?` or `0 0 12 ? * MON-FRI`, and
+    /// accepts no shortcuts such as `@daily`. Quartz's `L`, `W` and `#` are
+    /// not supported yet.
+    ///
+    /// Versions 0.18 and earlier read the same layout and numbering by
+    /// default, but did not require `?`, and accepted full names and
+    /// shortcuts. A dialect built as below reads those expressions exactly as
+    /// they did:
+    ///
+    /// ```
+    /// use cron::{Dialect, Presence, WeekdayNumbering};
+    ///
+    /// let like_0_18 = Dialect::builder()
+    ///     .seconds(Presence::Required)
+    ///     .years(Presence::Optional)
+    ///     .weekday_numbering(WeekdayNumbering::SundayIsOne)
+    ///     .build();
+    /// assert!(like_0_18.parse("0 0 12 * * *").is_ok());
+    /// assert!(Dialect::quartz().parse("0 0 12 * * *").is_err());
+    /// assert!(Dialect::quartz().parse("0 0 12 * * ?").is_ok());
+    /// ```
     pub fn quartz() -> Dialect {
+        Dialect {
+            strictness: Strictness::Quartz,
+            ..Dialect::builder()
+                .seconds(Presence::Required)
+                .years(Presence::Optional)
+                .weekday_numbering(WeekdayNumbering::SundayIsOne)
+                .build()
+        }
+    }
+
+    /// Quartz's fields and day numbering, read leniently: `?` is optional,
+    /// as in versions 0.18 and earlier. For tests about schedules rather
+    /// than about Quartz's syntax rules.
+    #[cfg(test)]
+    pub(crate) fn quartz_layout() -> Dialect {
         Dialect::builder()
             .seconds(Presence::Required)
             .years(Presence::Optional)
@@ -114,6 +185,10 @@ impl Dialect {
 
     pub(crate) fn weekday_numbering(&self) -> WeekdayNumbering {
         self.weekday_numbering
+    }
+
+    pub(crate) fn strictness(&self) -> Strictness {
+        self.strictness
     }
 
     /// Parses `expression` with this dialect's conventions.

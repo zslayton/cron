@@ -103,6 +103,15 @@ impl DaysOfWeekSundayZero {
 }
 
 impl TimeUnitField for DaysOfWeekSundayZero {
+    /// A range that ends with 0 ends with Sunday as 7, so `5-0` and `fri-sun`
+    /// run from Friday to Sunday.
+    fn range_end(start: Ordinal, end: Ordinal) -> Ordinal {
+        if end == 0 && start > 0 {
+            7
+        } else {
+            end
+        }
+    }
     fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
         DaysOfWeekSundayZero {
             ordinals: OrdinalSet::new(ordinals),
