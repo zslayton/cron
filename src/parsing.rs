@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
-use crate::dialect::{Dialect, Layout, Strictness, WeekdayNumbering};
+use crate::dialect::{DayMatching, Dialect, Layout, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
@@ -75,6 +75,12 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
     let layout = dialect.layout(fields.len())?;
     check_strict_syntax(dialect.strictness(), &fields, layout)?;
+    // The day-of-month field comes third after any seconds field, and the
+    // day-of-week field fifth.
+    let first = usize::from(layout.seconds);
+    let either_day_field = dialect.day_matching() == DayMatching::Either
+        && fields[first + 2].restricts_days()
+        && fields[first + 4].restricts_days();
     let mut fields = fields.into_iter();
     let mut next = || {
         fields
@@ -102,7 +108,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     } else {
         Years::all()
     };
-    Ok(ScheduleFields::new(
+    let mut schedule_fields = ScheduleFields::new(
         seconds,
         minutes,
         hours,
@@ -110,7 +116,9 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         months,
         days_of_week,
         years,
-    ))
+    );
+    schedule_fields.either_day_field = either_day_field;
+    Ok(schedule_fields)
 }
 
 /// Rejects syntax that the implementation a strict dialect follows doesn't
@@ -187,6 +195,21 @@ fn check_strict_syntax(
 #[derive(Debug, PartialEq)]
 pub struct Field {
     pub specifiers: Vec<RootSpecifier>,
+}
+
+impl Field {
+    /// Whether this day field restricts the days, for combining the two day
+    /// fields. As in cronie, a field that starts with `*` or `?` doesn't,
+    /// even when a step or other values follow, as in `*/2`.
+    fn restricts_days(&self) -> bool {
+        let starts_unrestricted = match self.specifiers.first() {
+            Some(RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _)) => {
+                matches!(specifier, Specifier::All | Specifier::Any)
+            }
+            _ => false,
+        };
+        !starts_unrestricted
+    }
 }
 
 trait FromField

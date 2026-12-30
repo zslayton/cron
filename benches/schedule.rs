@@ -11,10 +11,11 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use cron::{Dialect, Presence, Schedule, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence, Schedule, WeekdayNumbering};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
+use std::str::FromStr;
 
 /// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
 /// leniently, so `?` is optional, as in versions 0.18 and earlier. These
@@ -24,6 +25,7 @@ fn lenient_quartz() -> Dialect {
         .seconds(Presence::Required)
         .years(Presence::Optional)
         .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .day_matching(DayMatching::Both)
         .build()
 }
 
@@ -122,6 +124,13 @@ fn bench_sparse(c: &mut Criterion) {
             b.iter(|| schedule.after(black_box(&start)).take(COUNT).last())
         });
     }
+    // In crontab syntax, with both day fields restricted, a day matching
+    // either one fires: every 13th and every Friday.
+    let friday_or_13th = Schedule::from_str("0 0 13 * Fri").unwrap();
+    let start = utc(1980, 1, 1);
+    group.bench_function("friday_or_13th_forward", |b| {
+        b.iter(|| friday_or_13th.after(black_box(&start)).take(COUNT).last())
+    });
     group.throughput(Throughput::Elements(1));
     let far_future = schedule("0 0 0 1 1 * 2099");
     let start = utc(1970, 1, 1);

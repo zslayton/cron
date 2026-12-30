@@ -1,6 +1,6 @@
 //! Reading expressions with different field layouts through `Dialect`.
 
-use cron::{Dialect, Presence, Schedule, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence, Schedule, WeekdayNumbering};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
@@ -14,6 +14,7 @@ fn lenient_quartz() -> Dialect {
         .seconds(Required)
         .years(Optional)
         .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .day_matching(DayMatching::Both)
         .build()
 }
 
@@ -342,4 +343,92 @@ fn quartz_rejects_what_quartz_rejects() {
     );
     assert!(quartz.parse("0 0 12 ? * 0").is_err());
     assert!(quartz.parse("0 12 * * ?").is_err());
+}
+
+/// The days of January 2023 on which `schedule` fires at noon UTC.
+fn january_2023_days(schedule: &Schedule) -> Vec<i8> {
+    let start = utc(2022, 12, 31, 23, 0, 0);
+    schedule
+        .after(&start)
+        .take_while(|t| t.date() <= date(2023, 1, 31))
+        .map(|t| t.day())
+        .collect()
+}
+
+#[test]
+fn either_day_field_matches_by_default_when_both_restrict() {
+    // January 2023 starts on a Sunday; its Fridays are the 6th, 13th, 20th
+    // and 27th.
+    let either = Schedule::from_str("0 12 13 * 5").unwrap();
+    assert_eq!(january_2023_days(&either), [6, 13, 20, 27]);
+    let either = Schedule::from_str("0 12 10 * 5").unwrap();
+    assert_eq!(january_2023_days(&either), [6, 10, 13, 20, 27]);
+    assert_eq!(
+        january_2023_days(&Dialect::crontab().parse("0 12 10 * 5").unwrap()),
+        [6, 10, 13, 20, 27]
+    );
+
+    let both = Dialect::builder().day_matching(DayMatching::Both).build();
+    assert_eq!(january_2023_days(&both.parse("0 12 10 * 5").unwrap()), []);
+    assert_eq!(january_2023_days(&both.parse("0 12 13 * 5").unwrap()), [13]);
+
+    // The schedules differ, so they are not equal.
+    assert!(!either.timeunitspec_eq(&both.parse("0 12 10 * 5").unwrap()));
+}
+
+#[test]
+fn a_day_field_starting_with_star_or_question_mark_does_not_restrict() {
+    // `*` or `?` alone: the other field alone decides.
+    assert_eq!(
+        january_2023_days(&Schedule::from_str("0 12 * * 5").unwrap()),
+        [6, 13, 20, 27]
+    );
+    assert_eq!(
+        january_2023_days(&Schedule::from_str("0 12 ? * 5").unwrap()),
+        [6, 13, 20, 27]
+    );
+    // A step after `*` still counts as unrestricted, as in cronie, so both
+    // fields must match: Mondays (2, 9, 16, 23, 30) on odd days.
+    assert_eq!(
+        january_2023_days(&Schedule::from_str("0 12 */2 * 1").unwrap()),
+        [9, 23]
+    );
+    // So does a list that starts with `*`.
+    assert_eq!(
+        january_2023_days(&Schedule::from_str("0 12 *,10 * 1").unwrap()),
+        [2, 9, 16, 23, 30]
+    );
+    // The same odd days written as a range restrict the days: either field
+    // matches.
+    let odd_or_monday = january_2023_days(&Schedule::from_str("0 12 1-31/2 * 1").unwrap());
+    assert_eq!(
+        odd_or_monday,
+        [1, 2, 3, 5, 7, 9, 11, 13, 15, 16, 17, 19, 21, 23, 25, 27, 29, 30, 31]
+    );
+}
+
+#[test]
+fn includes_agrees_with_the_search_for_either_day_field() {
+    let schedule = Schedule::from_str("0 12 10 * 5").unwrap();
+    let fires = january_2023_days(&schedule);
+    for day in 1..=31 {
+        let noon = utc(2023, 1, day, 12, 0, 0);
+        assert_eq!(
+            schedule.includes(&noon),
+            fires.contains(&day),
+            "January {day}"
+        );
+    }
+}
+
+#[test]
+fn quartz_requires_both_day_fields_to_match() {
+    // Quartz requires `?` in one day field, so the other decides alone.
+    let quartz = Dialect::quartz().parse("0 0 12 10 * ?").unwrap();
+    assert_eq!(january_2023_days(&quartz), [10]);
+    let quartz = Dialect::quartz().parse("0 0 12 ? * 6").unwrap();
+    assert_eq!(january_2023_days(&quartz), [6, 13, 20, 27]);
+    // The lenient Quartz layout keeps the rule of versions 0.18 and earlier.
+    let both = lenient_quartz().parse("0 0 12 10 * 6").unwrap();
+    assert_eq!(january_2023_days(&both), []);
 }

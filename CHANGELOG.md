@@ -16,6 +16,7 @@ accept.
 | `1-5` in the day-of-week field | Sunday to Thursday | Monday to Friday |
 | Day names such as `Mon-Fri` | unchanged | unchanged |
 | `@annually`, `@midnight` | rejected | same as `@yearly`, `@daily` |
+| `0 0 13 * 5` (both day fields restricted) | Friday the 13th only | every 13th and every Friday ([#141]) |
 
 An expression with six or seven fields is now rejected with an error that
 names `Dialect::quartz()`, so no 0.18 expression is silently read with a
@@ -39,6 +40,7 @@ different meaning. There are two ways to keep reading 0.18 expressions:
       .seconds(Presence::Required)
       .years(Presence::Optional)
       .weekday_numbering(WeekdayNumbering::SundayIsOne)
+      .day_matching(DayMatching::Both)
       .build();
   let schedule = like_0_18.parse("0 0 12 * * *")?;
   ```
@@ -57,6 +59,15 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   letters, and a step after a single value such as `5/10`; for Quartz, a
   missing or extra `?` in the day fields, names longer than three letters,
   and shortcuts.
+- `DayMatching`, a builder option for how the day-of-month and day-of-week
+  fields combine. With `DayMatching::Either`, the default for crontab syntax,
+  a day matching either field fires when both fields restrict the days, as
+  in every crontab: `0 0 13 * 5` fires on every 13th and every Friday. As in
+  cronie, a field that starts with `*` or `?` doesn't restrict the days,
+  even with a step, so `0 0 */2 * 1` fires only on Mondays that fall on odd
+  days. `DayMatching::Both` requires both fields to match, as Spring,
+  Cronos and fcron do by default; it is the rule of 0.18 and of
+  `Dialect::quartz()` ([#141]).
 - In crontab numbering, a day-of-week range that ends with 0 ends with
   Sunday, so `5-0` and `fri-sun` run from Friday to Sunday, as in cronie.
 - `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
@@ -76,6 +87,7 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   allowed ([#173]).
 - `@reboot` gets an error explaining that it names no times.
 
+[#141]: https://github.com/zslayton/cron/issues/141
 [#173]: https://github.com/zslayton/cron/pull/173
 
 ## 0.18.0

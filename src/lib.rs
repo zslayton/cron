@@ -63,7 +63,7 @@ mod specifier;
 mod time_unit;
 mod weekday_set;
 
-pub use crate::dialect::{Dialect, Presence, WeekdayNumbering};
+pub use crate::dialect::{DayMatching, Dialect, Presence, WeekdayNumbering};
 pub use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 pub use crate::schedule::Schedule;
 pub use crate::time_unit::TimeUnitSpec;

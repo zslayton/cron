@@ -1,6 +1,8 @@
 //! Golden-file test for the schedule search.
 //!
 //! Each case below names a cron expression, a time zone and a start instant.
+//! Expressions have a seconds field and Quartz's day numbering, read
+//! leniently, unless a case says it uses the default dialect.
 //! The test computes the fire times strictly after that start ("next", from
 //! `Schedule::after`) and strictly before it ("prev", from `Schedule::before`),
 //! and compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
@@ -22,7 +24,7 @@
 //! which tz database version is installed, cases use past dates, or future
 //! dates only in zones whose rules have been stable for decades.
 
-use cron::{Dialect, Presence, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence, WeekdayNumbering};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
@@ -36,6 +38,7 @@ fn lenient_quartz() -> Dialect {
         .seconds(Presence::Required)
         .years(Presence::Optional)
         .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .day_matching(DayMatching::Both)
         .build()
 }
 
@@ -53,6 +56,9 @@ struct Case {
     start: &'static str,
     /// Fire times to record in each direction.
     count: usize,
+    /// Whether the expression is read with `Dialect::default()` (crontab
+    /// syntax) instead of `lenient_quartz()`.
+    default_dialect: bool,
 }
 
 const fn case(
@@ -67,6 +73,25 @@ const fn case(
         zone,
         start,
         count: DEFAULT_COUNT,
+        default_dialect: false,
+    }
+}
+
+/// A case whose expression is read with `Dialect::default()`.
+const fn crontab_case(
+    name: &'static str,
+    expression: &'static str,
+    zone: &'static str,
+    start: &'static str,
+    count: usize,
+) -> Case {
+    Case {
+        name,
+        expression,
+        zone,
+        start,
+        count,
+        default_dialect: true,
     }
 }
 
@@ -83,6 +108,7 @@ const fn case_n(
         zone,
         start,
         count,
+        default_dialect: false,
     }
 }
 
@@ -455,6 +481,55 @@ const CASES: &[Case] = &[
         "Europe/Paris",
         "2087-10-26T01:30:00+02:00",
     ),
+    // ---- Combining the day-of-month and day-of-week fields ----
+
+    // With both day fields restricted, the default dialect fires on a day
+    // that matches either: every 13th and every Friday. January 2023 has
+    // Fridays on the 6th, 13th, 20th and 27th, and the 13th is one of them.
+    crontab_case(
+        "either_day_field_matches",
+        "0 12 13 * 5",
+        "UTC",
+        "2023-01-01T00:00:00Z",
+        8,
+    ),
+    // The same days read with the rule that both must match: only Friday
+    // the 13th (Friday is 6 when Sunday is 1).
+    case_n(
+        "both_day_fields_must_match",
+        "0 0 12 13 * 6",
+        "UTC",
+        "2023-01-01T00:00:00Z",
+        4,
+    ),
+    // A day field that starts with `*` doesn't restrict the days, even with
+    // a step, so both fields must match: Mondays that fall on odd days.
+    crontab_case(
+        "star_step_day_field_needs_both",
+        "0 12 */2 * 1",
+        "UTC",
+        "2023-01-01T00:00:00Z",
+        6,
+    ),
+    // The same odd days written as a range do restrict the days, so either
+    // field can match: every odd day, and every Monday.
+    crontab_case(
+        "range_step_day_field_allows_either",
+        "0 12 1-31/2 * 1",
+        "UTC",
+        "2023-01-01T00:00:00Z",
+        10,
+    ),
+    // Either rule across a clock-forward gap in New York: 02:30 on the 13th
+    // or on Sundays. Sunday 2023-03-12 02:30 does not exist and is skipped;
+    // Monday the 13th still fires.
+    crontab_case(
+        "either_day_field_across_gap",
+        "30 2 13 * 0",
+        "America/New_York",
+        "2023-03-04T00:00:00-05:00",
+        4,
+    ),
 ];
 
 fn fixture_path() -> PathBuf {
@@ -494,7 +569,12 @@ fn render() -> String {
     .unwrap();
     for case in CASES {
         let tz = TimeZone::get(case.zone).unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let schedule = lenient_quartz()
+        let dialect = if case.default_dialect {
+            Dialect::default()
+        } else {
+            lenient_quartz()
+        };
+        let schedule = dialect
             .parse(case.expression)
             .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
         let start = case
@@ -516,6 +596,9 @@ fn render() -> String {
 
         writeln!(out).unwrap();
         writeln!(out, "== {}", case.name).unwrap();
+        if case.default_dialect {
+            writeln!(out, "dialect: default").unwrap();
+        }
         writeln!(out, "expression: {}", case.expression).unwrap();
         writeln!(out, "zone: {}", case.zone).unwrap();
         writeln!(out, "start: {}", rfc3339(&start)).unwrap();

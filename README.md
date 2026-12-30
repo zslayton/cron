@@ -66,6 +66,12 @@ month, month and day of week), with Sunday as 0 or 7, names such as `Mon` and
 shortcuts `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`,
 `@midnight` and `@hourly` are accepted.
 
+As in a crontab, when both the day-of-month and day-of-week fields restrict
+the days, a day matching either one fires: `0 0 13 * 5` runs on every 13th
+and every Friday. A field that starts with `*` or `?` doesn't restrict the
+days, even with a step, so `0 0 */2 * 1` runs only on Mondays that fall on
+odd days.
+
 The default also accepts syntax from other dialects whose meaning is
 unambiguous, such as `?` and full names like `monday`. A `Dialect` reads
 expressions with other conventions:
