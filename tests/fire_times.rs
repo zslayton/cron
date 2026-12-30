@@ -26,6 +26,68 @@ fn upcoming_starts_from_the_current_time() {
 }
 
 #[test]
+fn upcoming_works_in_the_system_time_zone() {
+    let schedule = schedule("0 0,30 0,6,12,18 1,15 Jan-Mar *");
+    let before_call = Timestamp::now();
+    let times: Vec<_> = schedule.upcoming(TimeZone::system()).take(3).collect();
+    assert_eq!(times.len(), 3);
+    assert!(times[0].timestamp() > before_call);
+    assert!(times[0] < times[1] && times[1] < times[2]);
+}
+
+#[test]
+fn before_a_fire_time_finds_the_one_before_it() {
+    // `after` and `before` step through the same fire times in opposite
+    // directions: at 17:05, 17:13, 17:40, 17:41 and 17:42 on January 1.
+    let schedule = schedule("0 5,13,40-42 17 1 Jan *");
+    let start = utc("2024-06-15T00:00:00");
+    let forward: Vec<_> = schedule.after(&start).take(6).collect();
+    assert_eq!(
+        forward.iter().map(common::civil).collect::<Vec<_>>(),
+        [
+            "2025-01-01T17:05:00",
+            "2025-01-01T17:13:00",
+            "2025-01-01T17:40:00",
+            "2025-01-01T17:41:00",
+            "2025-01-01T17:42:00",
+            "2026-01-01T17:05:00",
+        ]
+    );
+    let mut backward: Vec<_> = schedule.before(&forward[5]).take(5).collect();
+    backward.reverse();
+    assert_eq!(backward, forward[..5]);
+    // A start just after a fire time finds that fire time going back.
+    let just_after = forward[5]
+        .checked_add(SignedDuration::from_nanos(100))
+        .unwrap();
+    assert_eq!(
+        schedule.before(&just_after).next().as_ref(),
+        Some(&forward[5])
+    );
+}
+
+#[test]
+fn searches_from_awkward_starts_do_not_panic() {
+    // A start in the repeated hour in London, where the clock went back on
+    // 2019-10-27 (a Sunday).
+    let weekends = schedule("* * * * * Sat,Sun *");
+    let repeated_hour = local(&zone("Europe/London"), "2019-10-27T00:03:29")
+        .checked_add(SignedDuration::from_hours(1))
+        .unwrap();
+    assert!(weekends.after(&repeated_hour).next().unwrap() > repeated_hour);
+    assert!(weekends.before(&repeated_hour).nth(1).unwrap() < repeated_hour);
+
+    // A start on a leap day, for a schedule whose only year is not a leap
+    // year.
+    let leap_day = "2024-02-29T10:00:00+08:00"
+        .parse::<Timestamp>()
+        .unwrap()
+        .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(8)));
+    let only_2100 = schedule("0 0 0 * * * 2100");
+    assert!(only_2100.after(&leap_day).next().unwrap() > leap_day);
+}
+
+#[test]
 fn after_is_strictly_increasing_across_a_repeated_hour() {
     // Regression test for #156: in Africa/Ceuta the clock went back from
     // 03:00 +02:00 to 02:00 +01:00 on 2019-10-27. The two passes through

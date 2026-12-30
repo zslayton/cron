@@ -391,354 +391,177 @@ fn shorthand(i: &mut &str) -> winnow::Result<ScheduleFields> {
 mod test {
     use super::*;
 
-    /// Most of these tests use expressions with a seconds field, read
-    /// leniently.
-    fn parse_quartz(expression: &str) -> Result<ScheduleFields, Error> {
-        parse(&Dialect::lenient_quartz(), expression)
+    /// Reads `expression` with the default syntax, with an optional seconds
+    /// field first and an optional year field last.
+    fn parse_with_seconds(expression: &str) -> Result<ScheduleFields, Error> {
+        parse(&Dialect::default_with_seconds(), expression)
+    }
+
+    /// Asserts that `rule` reads each of `accepted` in full, and none of
+    /// `rejected`.
+    #[track_caller]
+    fn assert_rule<O>(
+        mut rule: impl FnMut(&mut &str) -> winnow::Result<O>,
+        accepted: &[&str],
+        rejected: &[&str],
+    ) {
+        for input in accepted {
+            assert!(rule.parse(input).is_ok(), "{input:?} should be accepted");
+        }
+        for input in rejected {
+            assert!(rule.parse(input).is_err(), "{input:?} should be rejected");
+        }
+    }
+
+    /// Asserts that each of `accepted` parses as a whole expression, and none
+    /// of `rejected`.
+    #[track_caller]
+    fn assert_expressions(accepted: &[&str], rejected: &[&str]) {
+        for expression in accepted {
+            if let Err(error) = parse_with_seconds(expression) {
+                panic!("{expression:?} should be accepted: {error}");
+            }
+        }
+        for expression in rejected {
+            assert!(
+                parse_with_seconds(expression).is_err(),
+                "{expression:?} should be rejected"
+            );
+        }
     }
 
     #[test]
-    fn test_nom_valid_number() {
-        let expression = "1997";
-        point.parse(expression).unwrap();
+    fn points_are_numbers() {
+        assert_rule(point, &["0", "1997"], &["a", "-4", ""]);
     }
 
     #[test]
-    fn test_nom_invalid_point() {
-        let expression = "a";
-        assert!(point.parse(expression).is_err());
+    fn named_points_are_names() {
+        assert_rule(named_point, &["WED", "jan"], &["8"]);
     }
 
     #[test]
-    fn test_nom_valid_named_point() {
-        let expression = "WED";
-        named_point.parse(expression).unwrap();
+    fn ranges_join_two_numbers_or_two_names() {
+        assert_rule(range, &["1-4"], &["-4", "1-", "MON-FRI"]);
+        assert_rule(named_range, &["TUES-THURS", "Jan-Mar"], &["3-THURS"]);
     }
 
     #[test]
-    fn test_nom_invalid_named_point() {
-        let expression = "8";
-        assert!(named_point.parse(expression).is_err());
+    fn periods_step_through_a_star_a_range_or_a_starting_point() {
+        assert_rule(
+            period,
+            &[
+                "*/2",
+                "10-20/2",
+                "Mon-Thurs/2",
+                "February-November/2",
+                "1/2",
+                "10/2",
+                // Whether `?` is allowed depends on the field; see
+                // `question_mark_is_only_accepted_in_day_fields`.
+                "?/2",
+            ],
+            // A step after a single name, and a step that is not a number.
+            &["Wed/4", "February/2", "10-12/*"],
+        );
     }
 
     #[test]
-    fn test_nom_valid_period() {
-        let expression = "1/2";
-        period.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_period() {
-        let expression = "Wed/4";
-        assert!(period.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_number_list() {
-        let expression = "1,2";
-        field.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_number_list() {
-        let expression = ",1,2";
-        assert!(field.parse(expression).is_err());
+    fn fields_are_lists_separated_by_commas() {
+        assert_rule(field, &["1,2", "1-5,58", "*"], &[",1,2", "1,", "1,,2"]);
     }
 
     #[test]
     fn question_mark_is_only_accepted_in_day_fields() {
-        for valid in [
-            "0 0 0 ? * *",
-            "0 0 0 * * ?",
-            "0 0 0 ?/2 * ?",
-            "0 0 0 ? * ? *",
-        ] {
-            assert!(parse_quartz(valid).is_ok(), "{valid}");
-        }
-        for invalid in [
-            "? 0 0 * * *",
-            "0 ? 0 * * *",
-            "0 0 ? * * *",
-            "0 0 0 * ? *",
-            "0 0 0 * * * ?",
-            "?/2 0 0 * * *",
-        ] {
-            assert!(parse_quartz(invalid).is_err(), "{invalid}");
-        }
+        assert_expressions(
+            &[
+                "0 0 0 ? * *",
+                "0 0 0 * * ?",
+                "0 0 0 ? * ?",
+                "0 0 0 ?/2 * ?",
+                "0 0 0 ? * ? *",
+            ],
+            &[
+                "? 0 0 * * *",
+                "0 ? 0 * * *",
+                "0 0 ? * * *",
+                "0 0 0 * ? *",
+                "0 0 0 * * * ?",
+                "?/2 0 0 * * *",
+            ],
+        );
     }
 
     #[test]
-    fn test_nom_valid_range_field() {
-        let expression = "1-4";
-        range.parse(expression).unwrap();
+    fn values_must_be_in_their_field() {
+        assert_expressions(
+            &["0,20,40 * * * * *", "0-40 * * * * *", "0-5,58 * * * * *"],
+            &["0-65 * * * * *", "103,12 * * * * *", "0-5,102 * * * * *"],
+        );
     }
 
     #[test]
-    fn test_nom_valid_period_all() {
-        let expression = "*/2";
-        period.parse(expression).unwrap();
+    fn names_must_be_known() {
+        assert_expressions(
+            &["* * * * * MON,WED,FRI", "* * * * * MON-FRI"],
+            &["* * * * * MON,TURTLE", "* * * * * BEAR-OWL"],
+        );
     }
 
     #[test]
-    fn test_nom_valid_period_range() {
-        let expression = "10-20/2";
-        period.parse(expression).unwrap();
+    fn steps_must_be_numbers_no_larger_than_the_field() {
+        // Regression test for #59.
+        assert_expressions(
+            &[
+                "1-5/59 * * * * *",
+                "*/10 2 3 4 5 6",
+                "* */30 * * * *",
+                "* * */23 * * *",
+                "* * * */30 * *",
+                "* * * * */10 *",
+                "1,2,3/5 * * * * *",
+                "0 0 0 1 1 ? 2020-2040/10",
+            ],
+            &[
+                "1-5/61 * * * * *",
+                "*/61 2 3 4 5 6",
+                "* */61 * * * *",
+                "* * */25 * * *",
+                "* * * */32 * *",
+                "* * * * */13 *",
+                "1,2,3/60 * * * * *",
+                "0 0 0 1 1 ? 2020-2040/3001",
+                "10-12/10-12 * * * * *",
+            ],
+        );
     }
 
     #[test]
-    fn test_nom_valid_period_named_range() {
-        let expression = "Mon-Thurs/2";
-        period.parse(expression).unwrap();
-
-        let expression = "February-November/2";
-        period.parse(expression).unwrap();
+    fn expressions_must_not_have_trailing_characters() {
+        // Regression test for #86, for shortcuts.
+        assert_expressions(
+            &["@daily", " @daily "],
+            &[
+                "* * * * * *foo *",
+                "* * * * * * * foo",
+                "@dailyBla",
+                " @dailyBla ",
+            ],
+        );
     }
 
     #[test]
-    fn test_nom_valid_period_point() {
-        let expression = "10/2";
-        period.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_period_named_point() {
-        let expression = "Tues/2";
-        assert!(period.parse(expression).is_err());
-
-        let expression = "February/2";
-        assert!(period.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_period_specifier_range() {
-        let expression = "10-12/*";
-        assert!(period.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_period_any() {
-        // Whether `?` is allowed depends on the field; see
-        // `question_mark_is_only_accepted_in_day_fields`.
-        let expression = "?/2";
-        period.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_range_field() {
-        let expression = "-4";
-        assert!(range.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_named_range_field() {
-        let expression = "TUES-THURS";
-        named_range.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_named_range_field() {
-        let expression = "3-THURS";
-        assert!(named_range.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_schedule() {
-        let expression = "* * * * * *";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_schedule() {
-        let expression = "* * * *";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_seconds_list() {
-        let expression = "0,20,40 * * * * *";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_seconds_range() {
-        let expression = "0-40 * * * * *";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_seconds_mix() {
-        let expression = "0-5,58 * * * * *";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_seconds_range() {
-        let expression = "0-65 * * * * *";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_seconds_list() {
-        let expression = "103,12 * * * * *";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_seconds_mix() {
-        let expression = "0-5,102 * * * * *";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_week_list() {
-        let expression = "* * * * * MON,WED,FRI";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_days_of_week_list() {
-        let expression = "* * * * * MON,TURTLE";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_week_range() {
-        let expression = "* * * * * MON-FRI";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_days_of_week_range() {
-        let expression = "* * * * * BEAR-OWL";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_period_with_range_specifier() {
-        let expression = "10-12/10-12 * * * * ?";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_month_any() {
-        let expression = "* * * ? * *";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_week_any() {
-        let expression = "* * * * * ?";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_month_any_days_of_week_specific() {
-        let expression = "* * * ? * Mon,Thu";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_days_of_week_any_days_of_month_specific() {
-        let expression = "* * * 1,2 * ?";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_dom_and_dow_any() {
-        let expression = "* * * ? * ?";
-        parse_quartz(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_other_fields_any() {
-        let expression = "? * * * * *";
-        assert!(parse_quartz(expression).is_err());
-
-        let expression = "* ? * * * *";
-        assert!(parse_quartz(expression).is_err());
-
-        let expression = "* * ? * * *";
-        assert!(parse_quartz(expression).is_err());
-
-        let expression = "* * * * ? *";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_trailing_characters() {
-        let expression = "* * * * * *foo *";
-        assert!(parse_quartz(expression).is_err());
-
-        let expression = "* * * * * * * foo";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    /// Issue #86
-    #[test]
-    fn shorthand_must_match_whole_input() {
-        let expression = "@dailyBla";
-        assert!(parse_quartz(expression).is_err());
-        let expression = " @dailyBla ";
-        assert!(parse_quartz(expression).is_err());
-    }
-
-    #[test]
-    fn test_try_from_cow_str_owned() {
-        let expression = Cow::Owned(String::from("* * ? * ?"));
-        Schedule::try_from(expression).unwrap();
-    }
-
-    #[test]
-    fn test_try_from_cow_str_borrowed() {
-        let expression = Cow::Borrowed("* * ? * ?");
-        Schedule::try_from(expression).unwrap();
-    }
-
-    #[test]
-    fn test_try_from_string() {
-        let expression = String::from("* * ? * ?");
-        Schedule::try_from(expression).unwrap();
-    }
-
-    #[test]
-    fn test_try_from_str() {
+    fn schedules_can_be_made_from_any_kind_of_string() {
         let expression = "* * ? * ?";
-        Schedule::try_from(expression).unwrap();
-    }
-
-    #[test]
-    fn test_from_str() {
-        let expression = "* * ? * ?";
-        Schedule::from_str(expression).unwrap();
-    }
-
-    /// Issue #59
-    #[test]
-    fn test_reject_invalid_interval() {
-        for invalid_expression in [
-            "1-5/61 * * * * *",
-            "*/61 2 3 4 5 6",
-            "* */61 * * * *",
-            "* * */25 * * *",
-            "* * * */32 * *",
-            "* * * * */13 *",
-            "1,2,3/60 * * * * *",
-            "0 0 0 1 1 ? 2020-2040/3001",
+        let expected = Schedule::from_str(expression).unwrap();
+        for schedule in [
+            Schedule::try_from(expression).unwrap(),
+            Schedule::try_from(String::from(expression)).unwrap(),
+            Schedule::try_from(Cow::Borrowed(expression)).unwrap(),
+            Schedule::try_from(Cow::Owned(String::from(expression))).unwrap(),
         ] {
-            assert!(parse_quartz(invalid_expression).is_err());
-        }
-
-        for valid_expression in [
-            "1-5/59 * * * * *",
-            "*/10 2 3 4 5 6",
-            "* */30 * * * *",
-            "* * */23 * * *",
-            "* * * */30 * *",
-            "* * * * */10 *",
-            "1,2,3/5 * * * * *",
-            "0 0 0 1 1 ? 2020-2040/10",
-        ] {
-            assert!(parse_quartz(valid_expression).is_ok());
+            assert!(schedule.timeunitspec_eq(&expected));
+            assert_eq!(schedule.source(), expression);
         }
     }
 }

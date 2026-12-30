@@ -514,7 +514,7 @@ mod tests {
         direction: Direction,
         bound: Bound,
     ) -> Option<LocalDateTime> {
-        let schedule = Dialect::lenient_quartz().parse(expression).unwrap();
+        let schedule = Dialect::default_with_seconds().parse(expression).unwrap();
         schedule.fields.first_match(local(start), direction, bound)
     }
 

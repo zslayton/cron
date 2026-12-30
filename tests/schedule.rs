@@ -1,12 +1,13 @@
-//! Inspecting a schedule's fields through `TimeUnitSpec`, `days_of_week`
-//! and `includes`. Expressions are read with the default syntax, with an
-//! optional seconds field first and an optional year field last (see
+//! Inspecting a schedule: its source text, its fields through
+//! `TimeUnitSpec` and `days_of_week`, `includes`, and comparing schedules.
+//! Expressions are read with the default syntax, with an optional seconds
+//! field first and an optional year field last (see
 //! `common::default_with_seconds`).
 
 mod common;
 
 use common::{default_with_seconds, schedule};
-use cron::TimeUnitSpec;
+use cron::{Schedule, TimeUnitSpec};
 use std::ops::Bound::{Excluded, Included};
 
 #[test]
@@ -95,4 +96,35 @@ fn years_run_from_1970_to_3000() {
         assert!(years.range(2999..).eq([2999, 3000]));
         assert!(schedule.timeunitspec_eq(&any_year), "{expression}");
     }
+}
+
+#[test]
+fn a_schedule_displays_as_its_expression() {
+    for expression in ["* 1,2,3 * * * *", "@monthly", "30   9 * * *"] {
+        let schedule = schedule(expression);
+        assert_eq!(schedule.source(), expression);
+        assert_eq!(schedule.to_string(), expression);
+        assert_eq!(String::from(schedule), expression);
+    }
+}
+
+#[test]
+fn schedules_are_equal_when_their_expressions_are() {
+    // `==` compares the expressions as written; `timeunitspec_eq` compares
+    // the times they allow.
+    let weekly = schedule("@weekly");
+    let sundays_at_midnight = schedule("0 0 0 * * 0 *");
+    assert_ne!(weekly, sundays_at_midnight);
+    assert!(weekly.timeunitspec_eq(&sundays_at_midnight));
+    assert_eq!(weekly, schedule("@weekly"));
+
+    let every_day = schedule("0 0 0 * * 0-6 *");
+    assert!(every_day.timeunitspec_eq(&schedule("0 0 0 * * * *")));
+    assert!(!every_day.timeunitspec_eq(&weekly));
+}
+
+#[test]
+fn an_expression_that_is_not_valid_syntax_is_an_error() {
+    let error = Schedule::try_from("cheesecake 0,30 0,6,12,18 1,15 Jan-Mar *").unwrap_err();
+    assert!(!error.to_string().is_empty());
 }
