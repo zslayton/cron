@@ -11,6 +11,10 @@ license = "MIT OR Apache-2.0"
 edition = "2021"
 rust-version = "1.87"
 
+[package.metadata.docs.rs]
+# Document the serde support, which is behind a feature.
+all-features = true
+
 [lib]
 name = "cron"
 
@@ -32,6 +36,9 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 # Optional dev-dependencies are not supported yet.
 # Cargo feature request is available at https://github.com/rust-lang/cargo/issues/1596
 postcard = { version = "1.0.10", default-features = false, features = ["use-std"] }
+# The examples in the `serde` module derive `Deserialize` and read JSON.
+serde = { version = "1.0.164", features = ["derive"] }
+serde_json = "1"
 
 [features]
 serde = ["dep:serde"]

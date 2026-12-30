@@ -383,7 +383,7 @@ mod tests {
     fn range_handles_extreme_bounds() {
         let set = OrdinalSet::<1, 0>::new([0, 63]);
         assert!(set.bits().range(0, Ordinal::MAX).eq([0, 63]));
-        assert!(set.bits().range(Ordinal::MAX, Ordinal::MAX).eq([]));
-        assert!(set.bits().range(10, 5).eq([]));
+        assert_eq!(set.bits().range(Ordinal::MAX, Ordinal::MAX).next(), None);
+        assert_eq!(set.bits().range(10, 5).next(), None);
     }
 }

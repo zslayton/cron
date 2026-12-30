@@ -101,9 +101,7 @@ fn date_matches(schedule: &Schedule, day: Date) -> bool {
     schedule.years().includes(day.year() as u32)
         && schedule.months().includes(day.month() as u32)
         && schedule.days_of_month().includes(day.day() as u32)
-        && schedule
-            .days_of_week()
-            .includes(day.weekday().to_sunday_one_offset() as u32)
+        && schedule.days_of_week().includes(day.weekday())
 }
 
 /// The local time `hour:minute:second` on `day`.

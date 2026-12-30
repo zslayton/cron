@@ -81,6 +81,11 @@ let with_seconds = Dialect::builder().seconds(Presence::Required).build();
 let schedule = with_seconds.parse("15 30 9 * * 1-5").unwrap();
 ```
 
+With the `serde` feature, a schedule serializes as its expression and
+deserializes with the default dialect. `#[serde(with = "cron::serde::quartz")]`
+reads a field with `Dialect::quartz()` instead, and the `cron::serde` module
+shows how to use any other dialect.
+
 ## Using cron with chrono
 
 Versions 0.17 and earlier used [chrono](https://docs.rs/chrono). Since 0.18,
