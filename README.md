@@ -66,8 +66,8 @@ field. A `Dialect` reads other layouts, such as the five fields of a crontab:
 use cron::{Dialect, Presence};
 
 let crontab_layout = Dialect::builder()
-    .seconds(Presence::Absent)
-    .years(Presence::Absent)
+    .seconds(Presence::Forbidden)
+    .years(Presence::Forbidden)
     .build();
 let schedule = crontab_layout.parse("30 9 * * Mon-Fri").unwrap();
 ```

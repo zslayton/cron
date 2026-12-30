@@ -2,15 +2,15 @@ use crate::error::{Error, ErrorKind};
 use crate::parsing;
 use crate::schedule::Schedule;
 
-/// Whether a field appears in an expression.
+/// Whether an expression must, may or must not have a field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Presence {
-    /// The field never appears.
-    Absent,
-    /// The field may appear or be left out.
+    /// Expressions must not have the field.
+    Forbidden,
+    /// Expressions may have the field or leave it out.
     Optional,
-    /// The field always appears.
+    /// Expressions must have the field.
     Required,
 }
 
@@ -33,8 +33,8 @@ pub enum Presence {
 /// // Five fields, as in a crontab: minutes, hours, day of month, month and
 /// // day of week.
 /// let dialect = Dialect::builder()
-///     .seconds(Presence::Absent)
-///     .years(Presence::Absent)
+///     .seconds(Presence::Forbidden)
+///     .years(Presence::Forbidden)
 ///     .build();
 /// let schedule = dialect.parse("30 9 * * Mon-Fri").unwrap();
 ///
@@ -164,17 +164,17 @@ mod tests {
         #[rustfmt::skip]
         let cases = [
             // seconds, years, [layout for 4, 5, 6, 7, 8 fields]
-            (Absent, Absent, [None, Some((false, false)), None, None, None]),
-            (Absent, Optional, [None, Some((false, false)), Some((false, true)), None, None]),
-            (Absent, Required, [None, None, Some((false, true)), None, None]),
-            (Optional, Absent, [None, Some((false, false)), Some((true, false)), None, None]),
+            (Forbidden, Forbidden, [None, Some((false, false)), None, None, None]),
+            (Forbidden, Optional, [None, Some((false, false)), Some((false, true)), None, None]),
+            (Forbidden, Required, [None, None, Some((false, true)), None, None]),
+            (Optional, Forbidden, [None, Some((false, false)), Some((true, false)), None, None]),
             (
                 Optional,
                 Optional,
                 [None, Some((false, false)), Some((true, false)), Some((true, true)), None],
             ),
             (Optional, Required, [None, None, Some((false, true)), Some((true, true)), None]),
-            (Required, Absent, [None, None, Some((true, false)), None, None]),
+            (Required, Forbidden, [None, None, Some((true, false)), None, None]),
             (Required, Optional, [None, None, Some((true, false)), Some((true, true)), None]),
             (Required, Required, [None, None, None, Some((true, true)), None]),
         ];
@@ -192,7 +192,10 @@ mod tests {
     #[test]
     fn errors_name_the_allowed_counts() {
         let message = |s, y, n| dialect(s, y).layout(n).unwrap_err().to_string();
-        assert_eq!(message(Absent, Absent, 6), "expected 5 fields, found 6");
+        assert_eq!(
+            message(Forbidden, Forbidden, 6),
+            "expected 5 fields, found 6"
+        );
         assert_eq!(
             message(Required, Optional, 5),
             "expected 6 or 7 fields, found 5"

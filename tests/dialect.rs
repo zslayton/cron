@@ -5,7 +5,7 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
 use std::str::FromStr;
-use Presence::{Absent, Optional, Required};
+use Presence::{Forbidden, Optional, Required};
 
 fn dialect(seconds: Presence, years: Presence) -> Dialect {
     Dialect::builder().seconds(seconds).years(years).build()
@@ -38,7 +38,7 @@ fn default_dialect_matches_from_str() {
 #[test]
 fn five_fields_fire_at_the_start_of_each_minute() {
     // Minutes, hours, day of month, month and day of week, as in a crontab.
-    let crontab_layout = dialect(Absent, Absent);
+    let crontab_layout = dialect(Forbidden, Forbidden);
     let schedule = crontab_layout.parse("*/20 9 * * Mon").unwrap();
     // Friday 2024-03-01.
     let start = utc(2024, 3, 1, 12, 0, 0);
@@ -57,7 +57,7 @@ fn five_fields_fire_at_the_start_of_each_minute() {
 #[test]
 fn a_year_without_seconds() {
     // Minutes through day of week, then a required year.
-    let year_last = dialect(Absent, Required);
+    let year_last = dialect(Forbidden, Required);
     let schedule = year_last.parse("0 12 1 Jan * 2030-2031").unwrap();
     let start = utc(2024, 1, 1, 0, 0, 0);
     assert_eq!(
@@ -82,8 +82,8 @@ fn optional_seconds_and_years_are_told_apart_by_the_number_of_fields() {
 
 #[test]
 fn shortcuts_are_accepted_in_every_layout() {
-    for seconds in [Absent, Optional, Required] {
-        for years in [Absent, Optional, Required] {
+    for seconds in [Forbidden, Optional, Required] {
+        for years in [Forbidden, Optional, Required] {
             let dialect = dialect(seconds, years);
             for shortcut in ["@yearly", "@monthly", "@weekly", "@daily", "@hourly"] {
                 let parsed = dialect.parse(shortcut).unwrap();
@@ -101,7 +101,7 @@ fn shortcuts_are_accepted_in_every_layout() {
 fn field_count_errors_name_the_allowed_counts() {
     let message = |dialect: Dialect, expression| dialect.parse(expression).unwrap_err().to_string();
     assert_eq!(
-        message(dialect(Absent, Absent), "0 30 9 * * Mon"),
+        message(dialect(Forbidden, Forbidden), "0 30 9 * * Mon"),
         "expected 5 fields, found 6"
     );
     assert_eq!(
