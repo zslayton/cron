@@ -13,21 +13,19 @@
 //! The reference only handles fixed offsets. Daylight-saving behavior is
 //! covered by the golden-file test in `tests/golden.rs`.
 
-use cron::{DayMatching, Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence, Schedule, TimeUnitSpec};
 use jiff::civil::{date, Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
 use std::ops::Bound;
 
-/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
-/// leniently, so `?` is optional, as in versions 0.18 and earlier. These
-/// tests are about schedules, not about Quartz's syntax rules.
-fn lenient_quartz() -> Dialect {
+/// The default syntax, with a seconds field first and an optional year
+/// field last, and the given rule for the day fields. Sunday is 0 or 7.
+fn default_with_seconds(day_matching: DayMatching) -> Dialect {
     Dialect::builder()
         .seconds(Presence::Required)
         .years(Presence::Optional)
-        .weekday_numbering(WeekdayNumbering::SundayIsOne)
-        .day_matching(DayMatching::Both)
+        .day_matching(day_matching)
         .build()
 }
 
@@ -93,7 +91,7 @@ fn expression(rng: &mut Rng) -> String {
         f(0, 23, 20),
         f(1, 31, 50),
         f(1, 12, 50),
-        f(1, 7, 60),
+        f(0, 7, 60),
     ];
     if rng.chance(30) {
         let start = rng.range(1975, 2990);
@@ -276,14 +274,9 @@ fn search_matches_brute_force_reference_when_either_day_field_matches() {
 }
 
 /// Compares the search with the reference for random expressions, read with
-/// Quartz's fields and numbering and the given rule for the day fields.
+/// the given rule for the day fields.
 fn check_random_schedules(day_matching: DayMatching, seed: u64) {
-    let dialect = Dialect::builder()
-        .seconds(Presence::Required)
-        .years(Presence::Optional)
-        .weekday_numbering(WeekdayNumbering::SundayIsOne)
-        .day_matching(day_matching)
-        .build();
+    let dialect = default_with_seconds(day_matching);
     let mut rng = Rng(seed);
     let offsets = [0, 5 * 3600 + 1800, -3 * 3600];
     let mut checked = 0;
@@ -340,9 +333,10 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
     let mut checked = 0;
     for _ in 0..1500 {
         let expression = expression(&mut rng);
-        let Ok(schedule) = lenient_quartz().parse(&expression) else {
+        let Ok(schedule) = default_with_seconds(DayMatching::Either).parse(&expression) else {
             continue;
         };
+        let either = either_day_field(DayMatching::Either, &expression);
         let base_year = if schedule.years().is_all() {
             rng.range(1975, 2994) as i16
         } else {
@@ -355,12 +349,12 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
         // Half of the time, move each end onto a fire time, so that whether
         // an end is included matters.
         if rng.range(0, 1) == 1 {
-            if let Some(t) = reference_next(&schedule, false, one_second_before(start)) {
+            if let Some(t) = reference_next(&schedule, either, one_second_before(start)) {
                 start = t;
             }
         }
         if rng.range(0, 1) == 1 {
-            if let Some(t) = reference_prev(&schedule, false, end + SignedDuration::from_secs(1)) {
+            if let Some(t) = reference_prev(&schedule, either, end + SignedDuration::from_secs(1)) {
                 end = t;
             }
         }
@@ -375,7 +369,7 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
         } else {
             start
         };
-        while let Some(t) = reference_next(&schedule, false, from) {
+        while let Some(t) = reference_next(&schedule, either, from) {
             if t > end || (t == end && !include_end) || expected.len() > 300 {
                 break;
             }
