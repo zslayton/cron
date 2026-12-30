@@ -155,56 +155,86 @@ mod tests {
         Dialect::builder().seconds(seconds).years(years).build()
     }
 
-    fn layout(seconds: Presence, years: Presence, count: usize) -> Option<(bool, bool)> {
-        dialect(seconds, years)
-            .layout(count)
-            .ok()
-            .map(|l| (l.seconds, l.years))
+    /// The fields an expression of `count` fields is read as having, or
+    /// `None` if the dialect rejects that many fields. The five fields from
+    /// minutes to day of week are always present, so they are written as
+    /// "five".
+    fn reading(seconds: Presence, years: Presence, count: usize) -> Option<&'static str> {
+        let layout = dialect(seconds, years).layout(count).ok()?;
+        Some(match (layout.seconds, layout.years) {
+            (false, false) => "five",
+            (true, false) => "seconds + five",
+            (false, true) => "five + years",
+            (true, true) => "seconds + five + years",
+        })
     }
 
-    #[test]
-    fn every_combination_reads_each_allowed_count_one_way() {
-        #[rustfmt::skip]
-        let cases = [
-            // seconds, years, [layout for 4, 5, 6, 7, 8 fields]
-            (Forbidden, Forbidden, [None, Some((false, false)), None, None, None]),
-            (Forbidden, Optional, [None, Some((false, false)), Some((false, true)), None, None]),
-            (Forbidden, Required, [None, None, Some((false, true)), None, None]),
-            (Optional, Forbidden, [None, Some((false, false)), Some((true, false)), None, None]),
-            (
-                Optional,
-                Optional,
-                [None, Some((false, false)), Some((true, false)), Some((true, true)), None],
-            ),
-            (Optional, Required, [None, None, Some((false, true)), Some((true, true)), None]),
-            (Required, Forbidden, [None, None, Some((true, false)), None, None]),
-            (Required, Optional, [None, None, Some((true, false)), Some((true, true)), None]),
-            (Required, Required, [None, None, None, Some((true, true)), None]),
-        ];
-        for (seconds, years, expected) in cases {
-            for (count, expected) in (4..=8).zip(expected) {
-                assert_eq!(
-                    layout(seconds, years, count),
-                    expected,
-                    "seconds {seconds:?}, years {years:?}, {count} fields"
-                );
-            }
+    /// Checks that a dialect with these settings reads each count in
+    /// `accepted` as listed, and rejects every other count from 1 to 9.
+    fn assert_readings(seconds: Presence, years: Presence, accepted: &[(usize, &str)]) {
+        for count in 1..=9 {
+            let expected = accepted
+                .iter()
+                .find(|(accepted_count, _)| *accepted_count == count)
+                .map(|(_, reading)| *reading);
+            assert_eq!(
+                reading(seconds, years, count),
+                expected,
+                "seconds {seconds:?}, years {years:?}, {count} fields"
+            );
         }
     }
 
     #[test]
+    fn each_field_count_has_at_most_one_reading() {
+        assert_readings(Forbidden, Forbidden, &[(5, "five")]);
+        assert_readings(Forbidden, Optional, &[(5, "five"), (6, "five + years")]);
+        assert_readings(Forbidden, Required, &[(6, "five + years")]);
+
+        assert_readings(Optional, Forbidden, &[(5, "five"), (6, "seconds + five")]);
+        // Six fields could be seconds or years; seconds come first.
+        assert_readings(
+            Optional,
+            Optional,
+            &[
+                (5, "five"),
+                (6, "seconds + five"),
+                (7, "seconds + five + years"),
+            ],
+        );
+        assert_readings(
+            Optional,
+            Required,
+            &[(6, "five + years"), (7, "seconds + five + years")],
+        );
+
+        assert_readings(Required, Forbidden, &[(6, "seconds + five")]);
+        assert_readings(
+            Required,
+            Optional,
+            &[(6, "seconds + five"), (7, "seconds + five + years")],
+        );
+        assert_readings(Required, Required, &[(7, "seconds + five + years")]);
+    }
+
+    #[test]
     fn errors_name_the_allowed_counts() {
-        let message = |s, y, n| dialect(s, y).layout(n).unwrap_err().to_string();
+        let error_for = |seconds, years, count| {
+            dialect(seconds, years)
+                .layout(count)
+                .unwrap_err()
+                .to_string()
+        };
         assert_eq!(
-            message(Forbidden, Forbidden, 6),
+            error_for(Forbidden, Forbidden, 6),
             "expected 5 fields, found 6"
         );
         assert_eq!(
-            message(Required, Optional, 5),
+            error_for(Required, Optional, 5),
             "expected 6 or 7 fields, found 5"
         );
         assert_eq!(
-            message(Optional, Optional, 8),
+            error_for(Optional, Optional, 8),
             "expected 5, 6 or 7 fields, found 8"
         );
     }
