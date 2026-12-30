@@ -85,8 +85,8 @@ fn expression(rng: &mut Rng) -> String {
         f(1, 7, 60),
     ];
     if rng.chance(30) {
-        let start = rng.range(1975, 2150);
-        let end = rng.range(start, (start + 12).min(2160));
+        let start = rng.range(1975, 2990);
+        let end = rng.range(start, (start + 12).min(3000));
         let years = match rng.range(0, 2) {
             0 => format!("{start}-{end}"),
             1 => format!("{start}/{}", rng.range(1, 5)),
@@ -156,8 +156,7 @@ fn last_on_day_before(schedule: &Schedule, day: Date, before: DateTime) -> Optio
     None
 }
 
-/// The searched years, as in the library: 1970 to 3000. Expressions can name
-/// years up to 2160, and a year field of `*` matches every year to 3000.
+/// The supported years, as in the library: 1970 to 3000.
 const FIRST_YEAR: i16 = 1970;
 const LAST_YEAR: i16 = 3000;
 
@@ -266,7 +265,7 @@ fn search_matches_brute_force_reference() {
             } else {
                 let years: Vec<u32> = schedule.years().iter().collect();
                 let year = years[rng.range(0, years.len() as u32 - 1) as usize] as i16;
-                (year - 1 + rng.range(0, 2) as i16).clamp(1970, 2160)
+                (year - 1 + rng.range(0, 2) as i16).clamp(1970, 3000)
             };
             let seconds_into_year = rng.next() % (365 * 86_400);
             let year_start = date(base_year, 1, 1)

@@ -9,7 +9,7 @@ use jiff::ZonedDateTime;
 
 use crate::schedule::Schedule;
 use crate::search::Direction;
-use crate::time_unit::{FIRST_YEAR, LAST_SEARCHED_YEAR};
+use crate::time_unit::{FIRST_YEAR, LAST_YEAR};
 
 /// The fire times of a [`Schedule`] within a range of instants, in
 /// chronological order. See [`Schedule::fire_times`].
@@ -127,22 +127,22 @@ impl Edge {
     }
 }
 
-/// The first instant of the first searched year in `time_zone`: no fire
+/// The first instant of the first supported year in `time_zone`: no fire
 /// time comes before it.
 fn earliest_supported(time_zone: &TimeZone) -> ZonedDateTime {
     time_zone
         .to_ambiguous_zoned_datetime(date(FIRST_YEAR as i16, 1, 1).at(0, 0, 0, 0))
         .earlier()
-        .expect("the searched years are within jiff's supported range")
+        .expect("the supported years are within jiff's range")
 }
 
-/// The last instant of midnight after the last searched year, in
+/// The last instant of midnight after the last supported year, in
 /// `time_zone`: every fire time comes before it.
 fn after_latest_supported(time_zone: &TimeZone) -> ZonedDateTime {
     time_zone
-        .to_ambiguous_zoned_datetime(date(LAST_SEARCHED_YEAR as i16 + 1, 1, 1).at(0, 0, 0, 0))
+        .to_ambiguous_zoned_datetime(date(LAST_YEAR as i16 + 1, 1, 1).at(0, 0, 0, 0))
         .later()
-        .expect("the searched years are within jiff's supported range")
+        .expect("the supported years are within jiff's range")
 }
 
 impl Iterator for FireTimes {

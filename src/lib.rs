@@ -10,9 +10,8 @@
 //! fire times in the skipped period do not occur. When clocks go back, fire
 //! times in the repeated period occur once in each pass.
 //!
-//! Schedules fire from 1970 to the year 3000. An expression can name years
-//! from 1970 to 2160; with a year field of `*`, or none, a schedule fires in
-//! every year up to 3000.
+//! Schedules fire from 1970 to the year 3000, and the year field of an
+//! expression can name any year in that range.
 //!
 //! # Example
 //! ```

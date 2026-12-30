@@ -167,6 +167,10 @@ fn bench_single_lookup(c: &mut Criterion) {
     group.bench_function("clone_schedule", |b| {
         b.iter(|| black_box(&schedule).clone())
     });
+    let named_years = Schedule::from_str("0 0 0 29 2 * 2024-2096/4").unwrap();
+    group.bench_function("clone_schedule_with_named_years", |b| {
+        b.iter(|| black_box(&named_years).clone())
+    });
     group.finish();
 }
 

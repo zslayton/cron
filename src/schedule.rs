@@ -27,7 +27,7 @@ impl From<Schedule> for String {
 ///
 /// A `Schedule` is cheap to clone.
 // Cloning copies the fields, a few bitsets stored inline, and shares the
-// source expression through an `Arc`.
+// source expression and any named years through `Arc`s.
 #[derive(Clone, Debug, Eq)]
 pub struct Schedule {
     source: Arc<str>,
@@ -205,7 +205,7 @@ impl PartialEq for Schedule {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScheduleFields {
     pub(crate) years: Years,
     pub(crate) days_of_week: DaysOfWeek,
@@ -577,11 +577,11 @@ mod test {
 
     #[test]
     fn schedule_is_small_and_needs_no_allocation_to_clone() {
-        // Six fields of one `u64` each, three `u64`s of years plus a word
-        // that tells whether the year field is `*`, and the shared source (a
+        // Six fields of one `u64` each, the years (a pointer to the shared
+        // named years, or null for every year), and the shared source (a
         // pointer and a length).
-        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 4 * 8);
-        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 4 * 8 + 16);
+        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8);
+        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 16);
         let schedule = Schedule::from_str("0 30 9 * * Mon-Fri").unwrap();
         let clone = schedule.clone();
         assert!(Arc::ptr_eq(&schedule.source, &clone.source));

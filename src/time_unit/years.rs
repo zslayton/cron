@@ -1,35 +1,51 @@
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// The first year a schedule can fire in.
 pub(crate) const FIRST_YEAR: Ordinal = 1970;
 
-/// The last year an expression can name explicitly, as in `2024-2160` or
-/// `2024/4`.
-pub(crate) const LAST_EXPLICIT_YEAR: Ordinal = 2160;
+/// The last year a schedule can fire in, and the last year an expression can
+/// name.
+pub(crate) const LAST_YEAR: Ordinal = 3000;
 
-/// The last year a search looks in. A year field of `*`, or no year field,
-/// matches every year up to this one.
-pub(crate) const LAST_SEARCHED_YEAR: Ordinal = 3000;
+/// Enough words to hold every year from `FIRST_YEAR` to `LAST_YEAR`.
+const WORDS: usize = (LAST_YEAR - FIRST_YEAR) as usize / 64 + 1;
 
-const _: () = assert!(LAST_EXPLICIT_YEAR <= OrdinalSet::<3, FIRST_YEAR>::MAX);
-const _: () = assert!(LAST_EXPLICIT_YEAR <= LAST_SEARCHED_YEAR);
+const _: () = assert!(LAST_YEAR <= OrdinalSet::<WORDS, FIRST_YEAR>::MAX);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Years {
-    /// The years named in the expression, or `None` for any year.
-    ordinals: Option<OrdinalSet<3, FIRST_YEAR>>,
+    storage: YearStorage,
+}
+
+/// How a [`Years`] field holds its years.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum YearStorage {
+    /// Every year from `FIRST_YEAR` to `LAST_YEAR`, as for `*`.
+    All,
+    /// The years named in the expression.
+    // Most expressions name no years, so the set is shared rather than
+    // stored inline, which keeps a `Schedule` small and cheap to clone.
+    Set(Arc<OrdinalSet<WORDS, FIRST_YEAR>>),
 }
 
 impl TimeUnitField for Years {
     fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
+        let set = OrdinalSet::new(ordinals);
+        if set.bits().len() == LAST_YEAR - FIRST_YEAR + 1 {
+            // Naming every year is the same as `*`.
+            return Self::all();
+        }
         Years {
-            ordinals: Some(OrdinalSet::new(ordinals)),
+            storage: YearStorage::Set(Arc::new(set)),
         }
     }
     fn all() -> Self {
-        Years { ordinals: None }
+        Years {
+            storage: YearStorage::All,
+        }
     }
     fn name() -> Cow<'static, str> {
         Cow::from("Years")
@@ -38,17 +54,12 @@ impl TimeUnitField for Years {
         FIRST_YEAR
     }
     fn inclusive_max() -> Ordinal {
-        LAST_EXPLICIT_YEAR
+        LAST_YEAR
     }
     fn ordinals(&self) -> Ordinals<'_> {
-        match &self.ordinals {
-            Some(set) => Ordinals::Bits(set.bits()),
-            None => Ordinals::Span(FIRST_YEAR, LAST_SEARCHED_YEAR),
+        match &self.storage {
+            YearStorage::All => Ordinals::Span(FIRST_YEAR, LAST_YEAR),
+            YearStorage::Set(set) => Ordinals::Bits(set.bits()),
         }
-    }
-    /// Only `*`, `?` or a missing year field means any year. An explicit
-    /// range of every nameable year still ends with [`LAST_EXPLICIT_YEAR`].
-    fn allows_all(&self) -> bool {
-        self.ordinals.is_none()
     }
 }
