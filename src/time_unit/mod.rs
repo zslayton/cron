@@ -237,6 +237,10 @@ where
         self.ordinals().len() == max_supported_ordinals
     }
 
+    /// Whether the field accepts `?`, which means every value.
+    fn accepts_any() -> bool {
+        false
+    }
     fn from_ordinal(ordinal: Ordinal) -> Self {
         Self::from_ordinals([ordinal])
     }
@@ -286,6 +290,12 @@ where
         use self::Specifier::*;
         match *specifier {
             All => Ok(Self::supported_ordinals()),
+            Any if Self::accepts_any() => Ok(Self::supported_ordinals()),
+            Any => Err(ErrorKind::Expression(format!(
+                "{} does not accept '?'; only the day fields do",
+                Self::name()
+            ))
+            .into()),
             Point(ordinal) => Ok(ordinal..=ordinal),
             Range(start, end) => {
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {

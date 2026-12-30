@@ -17,6 +17,7 @@ name = "cron"
 [dependencies]
 jiff = { version = "1", default-features = false, features = ["std"] }
 winnow = "1.0.5"
+bon = "3.9"
 phf = { version = "0.14", features = ["macros"] }
 serde = {version = "1.0.164", optional = true }
 

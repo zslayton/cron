@@ -1,11 +1,12 @@
 use winnow::ascii::{alpha1, digit1, multispace0};
-use winnow::combinator::{alt, delimited, eof, opt, separated, separated_pair, terminated};
+use winnow::combinator::{alt, delimited, eof, repeat_till, separated, separated_pair};
 use winnow::prelude::*;
 
 use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
+use crate::dialect::Dialect;
 use crate::error::{Error, ErrorKind};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
@@ -14,48 +15,94 @@ use crate::time_unit::*;
 impl TryFrom<Cow<'_, str>> for Schedule {
     type Error = Error;
 
+    /// Parses `expression` with [`Dialect::default`].
     fn try_from(expression: Cow<'_, str>) -> Result<Self, Self::Error> {
-        match schedule.parse(&expression) {
-            Ok(schedule_fields) => Ok(Schedule::new(expression.into_owned(), schedule_fields)), // Extract from winnow tuple
-            Err(parse_error) => Err(ErrorKind::Expression(format!("{parse_error}")).into()),
-        }
+        Dialect::default().parse(&expression)
     }
 }
 
 impl TryFrom<String> for Schedule {
     type Error = Error;
 
+    /// Parses `expression` with [`Dialect::default`].
     fn try_from(expression: String) -> Result<Self, Self::Error> {
-        Self::try_from(Cow::Owned(expression))
+        Dialect::default().parse(&expression)
     }
 }
 
 impl TryFrom<&str> for Schedule {
     type Error = Error;
 
+    /// Parses `expression` with [`Dialect::default`].
     fn try_from(expression: &str) -> Result<Self, Self::Error> {
-        Self::try_from(Cow::Borrowed(expression))
+        Dialect::default().parse(expression)
     }
 }
 
 impl FromStr for Schedule {
     type Err = Error;
 
+    /// Parses `expression` with [`Dialect::default`].
     fn from_str(expression: &str) -> Result<Self, Self::Err> {
-        Self::try_from(Cow::Borrowed(expression))
+        Dialect::default().parse(expression)
     }
+}
+
+/// Reads `expression` with the conventions of `dialect`.
+pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleFields, Error> {
+    if expression.trim_start().starts_with('@') {
+        return shorthand
+            .parse(expression)
+            .map_err(|parse_error| ErrorKind::Expression(format!("{parse_error}")).into());
+    }
+    // Checking for the end before each field spares a failed attempt to read
+    // one more field after the last.
+    let (fields, _): (Vec<Field>, _) = repeat_till(1.., field, eof)
+        .parse(expression)
+        .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
+    let layout = dialect.layout(fields.len())?;
+    let mut fields = fields.into_iter();
+    let mut next = || {
+        fields
+            .next()
+            .expect("the layout matches the number of fields")
+    };
+
+    let seconds = if layout.seconds {
+        Seconds::from_field(next())?
+    } else {
+        Seconds::from_ordinal(0)
+    };
+    let minutes = Minutes::from_field(next())?;
+    let hours = Hours::from_field(next())?;
+    let days_of_month = DaysOfMonth::from_field(next())?;
+    let months = Months::from_field(next())?;
+    let days_of_week = DaysOfWeek::from_field(next())?;
+    let years = if layout.years {
+        Years::from_field(next())?
+    } else {
+        Years::all()
+    };
+    Ok(ScheduleFields::new(
+        seconds,
+        minutes,
+        hours,
+        days_of_month,
+        months,
+        days_of_week,
+        years,
+    ))
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Field {
-    pub specifiers: Vec<RootSpecifier>, // TODO: expose iterator?
+    pub specifiers: Vec<RootSpecifier>,
 }
 
 trait FromField
 where
     Self: Sized,
 {
-    //TODO: Replace with std::convert::TryFrom when stable
     fn from_field(field: Field) -> Result<Self, Error>;
 }
 
@@ -64,10 +111,10 @@ where
     T: TimeUnitField,
 {
     fn from_field(field: Field) -> Result<T, Error> {
-        if field.specifiers.len() == 1
-            && field.specifiers.first().unwrap() == &RootSpecifier::from(Specifier::All)
-        {
-            return Ok(T::all());
+        if let [RootSpecifier::Specifier(specifier)] = field.specifiers.as_slice() {
+            if *specifier == Specifier::All || (*specifier == Specifier::Any && T::accepts_any()) {
+                return Ok(T::all());
+            }
         }
         let mut ordinals = Vec::new();
         for specifier in field.specifiers {
@@ -105,12 +152,6 @@ fn period(i: &mut &str) -> winnow::Result<RootSpecifier> {
         .parse_next(i)
 }
 
-fn period_with_any(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    separated_pair(specifier_with_any, "/", ordinal)
-        .map(|(start, step)| RootSpecifier::Period(start, step))
-        .parse_next(i)
-}
-
 fn range(i: &mut &str) -> winnow::Result<Specifier> {
     separated_pair(ordinal, "-", ordinal)
         .map(|(start, end)| Specifier::Range(start, end))
@@ -128,28 +169,15 @@ fn all(i: &mut &str) -> winnow::Result<Specifier> {
 }
 
 fn any(i: &mut &str) -> winnow::Result<Specifier> {
-    "?".map(|_| Specifier::All).parse_next(i)
+    "?".map(|_| Specifier::Any).parse_next(i)
 }
 
 fn specifier(i: &mut &str) -> winnow::Result<Specifier> {
-    alt((all, range, point, named_range)).parse_next(i)
-}
-
-fn specifier_with_any(i: &mut &str) -> winnow::Result<Specifier> {
-    alt((any, specifier)).parse_next(i)
+    alt((any, all, range, point, named_range)).parse_next(i)
 }
 
 fn root_specifier(i: &mut &str) -> winnow::Result<RootSpecifier> {
     alt((period, specifier.map(RootSpecifier::from), named_point)).parse_next(i)
-}
-
-fn root_specifier_with_any(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    alt((
-        period_with_any,
-        specifier_with_any.map(RootSpecifier::from),
-        named_point,
-    ))
-    .parse_next(i)
 }
 
 fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
@@ -158,19 +186,10 @@ fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
     delimited(multispace0, alt((list, single_item)), multispace0).parse_next(i)
 }
 
-fn root_specifier_list_with_any(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
-    let list = separated(1.., root_specifier_with_any, ",");
-    let single_item = root_specifier_with_any.map(|spec| vec![spec]);
-    delimited(multispace0, alt((list, single_item)), multispace0).parse_next(i)
-}
-
+/// One field of an expression. Whether `?` is allowed depends on which field
+/// this turns out to be, so it is checked when the field is converted.
 fn field(i: &mut &str) -> winnow::Result<Field> {
     let specifiers = root_specifier_list.parse_next(i)?;
-    Ok(Field { specifiers })
-}
-
-fn field_with_any(i: &mut &str) -> winnow::Result<Field> {
-    let specifiers = root_specifier_list_with_any.parse_next(i)?;
     Ok(Field { specifiers })
 }
 
@@ -255,49 +274,13 @@ fn shorthand(i: &mut &str) -> winnow::Result<ScheduleFields> {
     delimited(multispace0, keywords, multispace0).parse_next(i)
 }
 
-fn longhand(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    let seconds = field.try_map(Seconds::from_field);
-    let minutes = field.try_map(Minutes::from_field);
-    let hours = field.try_map(Hours::from_field);
-    let days_of_month = field_with_any.try_map(DaysOfMonth::from_field);
-    let months = field.try_map(Months::from_field);
-    let days_of_week = field_with_any.try_map(DaysOfWeek::from_field);
-    let years = opt(field.try_map(Years::from_field));
-    let fields = (
-        seconds,
-        minutes,
-        hours,
-        days_of_month,
-        months,
-        days_of_week,
-        years,
-    );
-
-    terminated(fields, eof)
-        .map(
-            |(seconds, minutes, hours, days_of_month, months, days_of_week, years)| {
-                let years = years.unwrap_or_else(Years::all);
-                ScheduleFields::new(
-                    seconds,
-                    minutes,
-                    hours,
-                    days_of_month,
-                    months,
-                    days_of_week,
-                    years,
-                )
-            },
-        )
-        .parse_next(i)
-}
-
-fn schedule(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    alt((shorthand, longhand)).parse_next(i)
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
+
+    fn parse_default(expression: &str) -> Result<ScheduleFields, Error> {
+        parse(&Dialect::default(), expression)
+    }
 
     #[test]
     fn test_nom_valid_number() {
@@ -339,26 +322,34 @@ mod test {
     fn test_nom_valid_number_list() {
         let expression = "1,2";
         field.parse(expression).unwrap();
-        field_with_any.parse(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_number_list() {
         let expression = ",1,2";
         assert!(field.parse(expression).is_err());
-        assert!(field_with_any.parse(expression).is_err());
     }
 
     #[test]
-    fn test_nom_field_with_any_valid_any() {
-        let expression = "?";
-        field_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_field_invalid_any() {
-        let expression = "?";
-        assert!(field.parse(expression).is_err());
+    fn question_mark_is_only_accepted_in_day_fields() {
+        for valid in [
+            "0 0 0 ? * *",
+            "0 0 0 * * ?",
+            "0 0 0 ?/2 * ?",
+            "0 0 0 ? * ? *",
+        ] {
+            assert!(parse_default(valid).is_ok(), "{valid}");
+        }
+        for invalid in [
+            "? 0 0 * * *",
+            "0 ? 0 * * *",
+            "0 0 ? * * *",
+            "0 0 0 * ? *",
+            "0 0 0 * * * ?",
+            "?/2 0 0 * * *",
+        ] {
+            assert!(parse_default(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]
@@ -395,12 +386,6 @@ mod test {
     }
 
     #[test]
-    fn test_nom_invalid_period_any() {
-        let expression = "?/2";
-        assert!(period.parse(expression).is_err());
-    }
-
-    #[test]
     fn test_nom_invalid_period_named_point() {
         let expression = "Tues/2";
         assert!(period.parse(expression).is_err());
@@ -416,51 +401,11 @@ mod test {
     }
 
     #[test]
-    fn test_nom_valid_period_with_any_all() {
-        let expression = "*/2";
-        period_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_period_with_any_range() {
-        let expression = "10-20/2";
-        period_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_period_with_any_named_range() {
-        let expression = "Mon-Thurs/2";
-        period_with_any.parse(expression).unwrap();
-
-        let expression = "February-November/2";
-        period_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_period_with_any_point() {
-        let expression = "10/2";
-        period_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_valid_period_with_any_any() {
+    fn test_nom_valid_period_any() {
+        // Whether `?` is allowed depends on the field; see
+        // `question_mark_is_only_accepted_in_day_fields`.
         let expression = "?/2";
-        period_with_any.parse(expression).unwrap();
-    }
-
-    #[test]
-    fn test_nom_invalid_period_with_any_named_point() {
-        let expression = "Tues/2";
-        assert!(period_with_any.parse(expression).is_err());
-
-        let expression = "February/2";
-        assert!(period_with_any.parse(expression).is_err());
-    }
-
-    #[test]
-    fn test_nom_invalid_period_with_any_specifier_range() {
-        let expression = "10-12/*";
-        assert!(period_with_any.parse(expression).is_err());
+        period.parse(expression).unwrap();
     }
 
     #[test]
@@ -484,142 +429,142 @@ mod test {
     #[test]
     fn test_nom_valid_schedule() {
         let expression = "* * * * * *";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_schedule() {
         let expression = "* * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_seconds_list() {
         let expression = "0,20,40 * * * * *";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_seconds_range() {
         let expression = "0-40 * * * * *";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_seconds_mix() {
         let expression = "0-5,58 * * * * *";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_seconds_range() {
         let expression = "0-65 * * * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_seconds_list() {
         let expression = "103,12 * * * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_seconds_mix() {
         let expression = "0-5,102 * * * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_week_list() {
         let expression = "* * * * * MON,WED,FRI";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_days_of_week_list() {
         let expression = "* * * * * MON,TURTLE";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_week_range() {
         let expression = "* * * * * MON-FRI";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_days_of_week_range() {
         let expression = "* * * * * BEAR-OWL";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_period_with_range_specifier() {
         let expression = "10-12/10-12 * * * * ?";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_month_any() {
         let expression = "* * * ? * *";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_week_any() {
         let expression = "* * * * * ?";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_month_any_days_of_week_specific() {
         let expression = "* * * ? * Mon,Thu";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_week_any_days_of_month_specific() {
         let expression = "* * * 1,2 * ?";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_dom_and_dow_any() {
         let expression = "* * * ? * ?";
-        schedule.parse(expression).unwrap();
+        parse_default(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_other_fields_any() {
         let expression = "? * * * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
 
         let expression = "* ? * * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
 
         let expression = "* * ? * * *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
 
         let expression = "* * * * ? *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_trailing_characters() {
         let expression = "* * * * * *foo *";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
 
         let expression = "* * * * * * * foo";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     /// Issue #86
     #[test]
     fn shorthand_must_match_whole_input() {
         let expression = "@dailyBla";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
         let expression = " @dailyBla ";
-        assert!(schedule.parse(expression).is_err());
+        assert!(parse_default(expression).is_err());
     }
 
     #[test]
@@ -665,7 +610,7 @@ mod test {
             "1,2,3/60 * * * * *",
             "0 0 0 1 1 ? 2020-2040/3001",
         ] {
-            assert!(schedule.parse(invalid_expression).is_err());
+            assert!(parse_default(invalid_expression).is_err());
         }
 
         for valid_expression in [
@@ -678,7 +623,7 @@ mod test {
             "1,2,3/5 * * * * *",
             "0 0 0 1 1 ? 2020-2040/10",
         ] {
-            assert!(schedule.parse(valid_expression).is_ok());
+            assert!(parse_default(valid_expression).is_ok());
         }
     }
 }
