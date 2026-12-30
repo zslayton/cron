@@ -35,7 +35,7 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    pub(crate) fn new(source: String, fields: ScheduleFields) -> Schedule {
+    pub(crate) fn new(source: &str, fields: ScheduleFields) -> Schedule {
         Schedule {
             source: source.into(),
             fields,
@@ -322,13 +322,13 @@ mod test {
     fn test_invalid_ser_de_schedule_tokens() {
         use serde_test::assert_de_tokens_error;
 
+        // The error shows the expression with a caret under the `!`, the
+        // first character that is not valid syntax.
+        let expression = "definitively an invalid value for a cron schedule!";
+        let caret = " ".repeat(expression.len() - 1) + "^";
         assert_de_tokens_error::<Schedule>(
-            &[Token::String(
-                "definitively an invalid value for a cron schedule!",
-            )],
-            "definitively an invalid value for a cron schedule!\n\
-                ^\n\
-                The 'Seconds' field does not support using names. 'definitively' specified.",
+            &[Token::String(expression)],
+            &format!("{expression}\n{caret}\n"),
         );
     }
 

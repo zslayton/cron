@@ -13,6 +13,11 @@
 //! Schedules fire from 1970 to the year 3000, and the year field of an
 //! expression can name any year in that range.
 //!
+//! [`Schedule`]'s [`FromStr`](std::str::FromStr) implementation reads
+//! expressions that start with a seconds field and may end with a year
+//! field. A [`Dialect`] reads other layouts, such as the five fields of a
+//! crontab.
+//!
 //! # Example
 //! ```
 //! use cron::Schedule;
@@ -46,6 +51,7 @@
 /// Error types used by this crate.
 pub mod error;
 
+mod dialect;
 mod fire_times;
 mod ordinal;
 mod parsing;
@@ -54,6 +60,7 @@ mod search;
 mod specifier;
 mod time_unit;
 
+pub use crate::dialect::{Dialect, Presence};
 pub use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 pub use crate::schedule::Schedule;
 pub use crate::time_unit::TimeUnitSpec;

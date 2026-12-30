@@ -57,6 +57,21 @@ period occur once in each pass.
 Schedules fire from 1970 to the year 3000, and the year field of an
 expression, as in `0 0 12 1 1 * 2030-2040`, can name any year in that range.
 
+## Field layouts
+
+By default, an expression starts with a seconds field and may end with a year
+field. A `Dialect` reads other layouts, such as the five fields of a crontab:
+
+```rust
+use cron::{Dialect, Presence};
+
+let crontab_layout = Dialect::builder()
+    .seconds(Presence::Forbidden)
+    .years(Presence::Forbidden)
+    .build();
+let schedule = crontab_layout.parse("30 9 * * Mon-Fri").unwrap();
+```
+
 ## Using cron with chrono
 
 Versions 0.17 and earlier used [chrono](https://docs.rs/chrono). Since 0.18,

@@ -2,7 +2,11 @@ use crate::ordinal::*;
 
 #[derive(Debug, PartialEq)]
 pub enum Specifier {
+    /// `*`: every value.
     All,
+    /// `?`: no particular value. Only the day fields accept it, and there it
+    /// means every value.
+    Any,
     Point(Ordinal),
     Range(Ordinal, Ordinal),
     NamedRange(String, String),

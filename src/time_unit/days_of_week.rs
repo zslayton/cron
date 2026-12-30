@@ -39,6 +39,9 @@ impl TimeUnitField for DaysOfWeek {
             ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
+    fn accepts_any() -> bool {
+        true
+    }
     fn name() -> Cow<'static, str> {
         Cow::from("Days of Week")
     }
