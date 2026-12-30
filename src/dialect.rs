@@ -87,7 +87,7 @@ impl Dialect {
     /// Which optional fields an expression with `count` fields has, or an
     /// error if this dialect doesn't allow that many fields.
     pub(crate) fn layout(&self, count: usize) -> Result<Layout, Error> {
-        let required = 5 + self.required_count();
+        let required = self.required_count();
         let optional = self.optional_count();
         if count < required || count > required + optional {
             return Err(ErrorKind::Expression(format!(
@@ -111,13 +111,16 @@ impl Dialect {
         Ok(Layout { seconds, years })
     }
 
+    /// How many fields every expression has: the five from minutes to day of
+    /// week, plus seconds and years where they are required.
     fn required_count(&self) -> usize {
-        [self.seconds, self.years]
+        5 + [self.seconds, self.years]
             .iter()
             .filter(|&&p| p == Presence::Required)
             .count()
     }
 
+    /// How many fields an expression may have beyond the required ones.
     fn optional_count(&self) -> usize {
         [self.seconds, self.years]
             .iter()
