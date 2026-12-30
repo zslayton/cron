@@ -235,11 +235,12 @@ where
         self.ordinals().len() == max_supported_ordinals
     }
 
-    /// The end of a range from `start` to `end`. A field can override this
-    /// to let a range wrap around, as a crontab's `5-0` (Friday to Sunday)
-    /// does.
-    fn range_end(start: Ordinal, end: Ordinal) -> Ordinal {
-        let _ = start;
+    /// The end of a range written as `start-end`, before the range is
+    /// checked. Most fields use `end` as written. A field can override this
+    /// to give some backward ranges a meaning, as the crontab day-of-week
+    /// field does for `5-0` (Friday to Sunday); the override can look at
+    /// `start` to tell such a range apart.
+    fn range_end(_start: Ordinal, end: Ordinal) -> Ordinal {
         end
     }
 
