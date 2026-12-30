@@ -1,11 +1,22 @@
 #[cfg(test)]
 mod tests {
-    use cron::{Dialect, Schedule, TimeUnitSpec};
+    use cron::{Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
     use jiff::civil::date;
     use jiff::tz::TimeZone;
     use jiff::{SignedDuration, Timestamp, ZonedDateTime};
     use std::ops::Bound::{self, Excluded, Included};
     use std::str::FromStr;
+
+    /// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
+    /// leniently, so `?` is optional, as in versions 0.18 and earlier. These
+    /// tests are about schedules, not about Quartz's syntax rules.
+    fn lenient_quartz() -> Dialect {
+        Dialect::builder()
+            .seconds(Presence::Required)
+            .years(Presence::Optional)
+            .weekday_numbering(WeekdayNumbering::SundayIsOne)
+            .build()
+    }
 
     /// A date and time in UTC.
     fn utc(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> ZonedDateTime {
@@ -52,7 +63,7 @@ mod tests {
     #[test]
     fn test_anything_goes() {
         let expression = "* * * * * * *";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = lenient_quartz().parse(expression).unwrap();
         println!("All stars: Upcoming fire times for '{}':", expression);
         for datetime in schedule.upcoming(TimeZone::UTC).take(10) {
             println!("All stars: -> {}", datetime);
@@ -62,19 +73,19 @@ mod tests {
     #[test]
     fn test_parse_with_year() {
         let expression = "1 2 3 4 5 6 2015";
-        assert!(Dialect::quartz().parse(expression).is_ok());
+        assert!(lenient_quartz().parse(expression).is_ok());
     }
 
     #[test]
     fn test_parse_with_seconds_list() {
         let expression = "1,30,40 2 3 4 5 Mon-Fri";
-        assert!(Dialect::quartz().parse(expression).is_ok());
+        assert!(lenient_quartz().parse(expression).is_ok());
     }
 
     #[test]
     fn test_parse_with_lists() {
         let expression = "1 2,17,51 1-3,6,9-11 4,29 2,3,7 Tues";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = lenient_quartz().parse(expression).unwrap();
         let mut date = now_utc();
         println!("Fire times for {}:", expression);
         for _ in 0..20 {
@@ -86,7 +97,7 @@ mod tests {
     #[test]
     fn test_upcoming_iterator() {
         let expression = "0 2,17,51 1-3,6,9-11 4,29 2,3,7 Wed";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = lenient_quartz().parse(expression).unwrap();
         println!("Upcoming fire times for '{}':", expression);
         for datetime in schedule.upcoming(TimeZone::UTC).take(12) {
             println!("-> {}", datetime);
@@ -96,25 +107,25 @@ mod tests {
     #[test]
     fn test_parse_without_year() {
         let expression = "1 2 3 4 5 6";
-        assert!(Dialect::quartz().parse(expression).is_ok());
+        assert!(lenient_quartz().parse(expression).is_ok());
     }
 
     #[test]
     fn test_parse_too_many_fields() {
         let expression = "1 2 3 4 5 6 7 8 9 2019";
-        assert!(Dialect::quartz().parse(expression).is_err());
+        assert!(lenient_quartz().parse(expression).is_err());
     }
 
     #[test]
     fn test_not_enough_fields() {
         let expression = "1 2 3 2019";
-        assert!(Dialect::quartz().parse(expression).is_err());
+        assert!(lenient_quartz().parse(expression).is_err());
     }
 
     #[test]
     fn test_next_utc() {
         let expression = "1 2 3 4 10 Fri";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = lenient_quartz().parse(expression).unwrap();
         let next = schedule
             .upcoming(TimeZone::UTC)
             .next()
@@ -125,7 +136,7 @@ mod tests {
     #[test]
     fn test_prev_utc() {
         let expression = "1 2 3 4 10 Fri";
-        let schedule = Dialect::quartz().parse(expression).unwrap();
+        let schedule = lenient_quartz().parse(expression).unwrap();
         let prev = schedule
             .before(now_utc())
             .next()
@@ -136,7 +147,7 @@ mod tests {
     #[test]
     fn test_yearly() {
         let expression = "@yearly";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse @yearly.");
         let starting_date = utc(2017, 6, 15, 14, 29, 36);
@@ -149,7 +160,7 @@ mod tests {
     #[test]
     fn test_monthly() {
         let expression = "@monthly";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse @monthly.");
         let starting_date = utc(2017, 10, 15, 14, 29, 36);
@@ -162,7 +173,7 @@ mod tests {
     #[test]
     fn test_weekly() {
         let expression = "@weekly";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse @weekly.");
         let starting_date = utc(2016, 12, 23, 14, 29, 36);
@@ -175,7 +186,7 @@ mod tests {
     #[test]
     fn test_daily() {
         let expression = "@daily";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse @daily.");
         let starting_date = utc(2016, 12, 29, 14, 29, 36);
@@ -188,7 +199,7 @@ mod tests {
     #[test]
     fn test_hourly() {
         let expression = "@hourly";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse @hourly.");
         let starting_date = utc(2017, 2, 25, 22, 29, 36);
@@ -201,7 +212,7 @@ mod tests {
     #[test]
     fn test_step_schedule() {
         let expression = "0/20 0/5 0 1 1 * *";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse expression.");
         let starting_date = utc(2017, 6, 15, 14, 29, 36);
@@ -223,13 +234,13 @@ mod tests {
     #[test]
     fn test_invalid_step() {
         let expression = "0/0 * * * *";
-        assert!(Dialect::quartz().parse(expression).is_err());
+        assert!(lenient_quartz().parse(expression).is_err());
     }
 
     #[test]
     fn test_time_unit_spec_years() {
         let expression = "* * * * * * 2015-2044";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse expression.");
 
@@ -259,7 +270,7 @@ mod tests {
     #[test]
     fn test_time_unit_spec_months() {
         let expression = "* * * * 5-8 * *";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse expression.");
 
@@ -288,7 +299,7 @@ mod tests {
     #[test]
     fn test_time_unit_spec_days_of_month() {
         let expression = "* * * 1,15 * * *";
-        let schedule = Dialect::quartz()
+        let schedule = lenient_quartz()
             .parse(expression)
             .expect("Failed to parse expression.");
         // Membership
@@ -312,7 +323,7 @@ mod tests {
 
     #[test]
     fn test_first_ordinals_not_in_set_1() {
-        let schedule = Dialect::quartz().parse("0 0/10 * * * * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0/10 * * * * *").unwrap();
         let start_time_1 = utc(2017, 10, 24, 0, 0, 59);
         let next_time_1 = schedule.after(start_time_1).next().unwrap();
 
@@ -323,18 +334,18 @@ mod tests {
 
     #[test]
     fn test_first_ordinals_not_in_set_2() {
-        let schedule_1 = Dialect::quartz().parse("00 00 23 * * * *").unwrap();
+        let schedule_1 = lenient_quartz().parse("00 00 23 * * * *").unwrap();
         let start_time = utc(2018, 11, 15, 22, 30, 0);
         let next_time_1 = schedule_1.after(&start_time).next().unwrap();
 
-        let schedule_2 = Dialect::quartz().parse("00 00 * * * * *").unwrap();
+        let schedule_2 = lenient_quartz().parse("00 00 * * * * *").unwrap();
         let next_time_2 = schedule_2.after(&start_time).next().unwrap();
         assert_eq!(next_time_1, next_time_2);
     }
 
     #[test]
     fn test_period_values_any_dom() {
-        let schedule = Dialect::quartz().parse("0 0 0 ? * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 ? * *").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -346,7 +357,7 @@ mod tests {
 
     #[test]
     fn test_period_values_any_dow() {
-        let schedule = Dialect::quartz().parse("0 0 0 * * ?").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 9, 17, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -358,7 +369,7 @@ mod tests {
 
     #[test]
     fn test_period_values_all_seconds() {
-        let schedule = Dialect::quartz().parse("*/17 * * * * ?").unwrap();
+        let schedule = lenient_quartz().parse("*/17 * * * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -377,7 +388,7 @@ mod tests {
 
     #[test]
     fn test_period_values_range() {
-        let schedule = Dialect::quartz().parse("0 0 0 1 1-4/2 ?").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 1-4/2 ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -394,7 +405,7 @@ mod tests {
 
     #[test]
     fn test_period_values_range_hours() {
-        let schedule = Dialect::quartz().parse("0 0 10-12/2 * * ?").unwrap();
+        let schedule = lenient_quartz().parse("0 0 10-12/2 * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -411,7 +422,7 @@ mod tests {
 
     #[test]
     fn test_period_values_range_days() {
-        let schedule = Dialect::quartz().parse("0 0 0 1-31/10 * ?").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1-31/10 * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -431,7 +442,7 @@ mod tests {
 
     #[test]
     fn test_period_values_range_months() {
-        let schedule = Dialect::quartz().parse("0 0 0 1 January-June/1 *").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 January-June/1 *").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -450,7 +461,7 @@ mod tests {
 
     #[test]
     fn test_period_values_range_years() {
-        let schedule = Dialect::quartz().parse("0 0 0 1 1 ? 2020-2040/10").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 1 ? 2020-2040/10").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -465,7 +476,7 @@ mod tests {
 
     #[test]
     fn test_period_values_point() {
-        let schedule = Dialect::quartz().parse("0 */21 * * * ?").unwrap();
+        let schedule = lenient_quartz().parse("0 */21 * * * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -486,9 +497,7 @@ mod tests {
 
     #[test]
     fn test_period_values_named_range() {
-        let schedule = Dialect::quartz()
-            .parse("0 0 0 1 January-April/2 ?")
-            .unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 January-April/2 ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let dt = local(&schedule_tz, 2020, 1, 1, 0, 0, 0);
         let mut schedule_iter = schedule.after(dt);
@@ -505,9 +514,7 @@ mod tests {
 
     #[test]
     fn test_is_all() {
-        let schedule = Dialect::quartz()
-            .parse("0-59 * 0-23 ?/2 1,2-4 ? *")
-            .unwrap();
+        let schedule = lenient_quartz().parse("0-59 * 0-23 ?/2 1,2-4 ? *").unwrap();
         assert!(schedule.years().is_all());
         assert!(!schedule.days_of_month().is_all());
         assert!(schedule.days_of_week().is_all());
@@ -519,7 +526,7 @@ mod tests {
 
     #[test]
     fn test_includes() {
-        let schedule = Dialect::quartz().parse("0 0 0 2-31/10 * ?").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 2-31/10 * ?").unwrap();
         let schedule_tz = TimeZone::get("Europe/London").unwrap();
         let included = local(&schedule_tz, 2020, 1, 12, 0, 0, 0);
         let not_included = local(&schedule_tz, 2020, 1, 11, 0, 0, 0);
@@ -631,7 +638,7 @@ mod tests {
     #[test]
     fn test_dst_iteration_cases_forward() {
         for case in dst_iteration_cases() {
-            let schedule = Dialect::quartz().parse(case.cron).unwrap();
+            let schedule = lenient_quartz().parse(case.cron).unwrap();
             let start = parse_expected_in_tz(case.timezone, case.expected[0]);
 
             let mut actual = vec![rfc3339(&start)];
@@ -654,7 +661,7 @@ mod tests {
     #[test]
     fn test_dst_iteration_cases_backward() {
         for case in dst_iteration_cases() {
-            let schedule = Dialect::quartz().parse(case.cron).unwrap();
+            let schedule = lenient_quartz().parse(case.cron).unwrap();
             let last = parse_expected_in_tz(case.timezone, case.expected[case.expected.len() - 1]);
 
             let mut actual = vec![rfc3339(&last)];
@@ -688,7 +695,7 @@ mod tests {
             "* * * * * 1/0",
             "0 0 0 1 1 * 2020/0",
         ] {
-            let result = std::panic::catch_unwind(|| Dialect::quartz().parse(expression));
+            let result = std::panic::catch_unwind(|| lenient_quartz().parse(expression));
             assert!(
                 matches!(result, Ok(Err(_))),
                 "{expression:?} should be rejected without panicking"
@@ -704,7 +711,7 @@ mod tests {
         let start =
             utc(2019, 10, 26, 1, 0, 0).with_time_zone(TimeZone::get("Africa/Ceuta").unwrap());
         let end = utc(2019, 10, 28, 1, 0, 0);
-        let schedule = Dialect::quartz().parse("0 */15 * * * *").unwrap();
+        let schedule = lenient_quartz().parse("0 */15 * * * *").unwrap();
         let times: Vec<_> = schedule.after(start).take_while(|t| *t <= end).collect();
 
         // 48 elapsed hours, four times per hour, with no gaps or duplicates.
@@ -743,7 +750,7 @@ mod tests {
 
     #[test]
     fn test_fire_times_range_bounds() {
-        let schedule = Dialect::quartz().parse("0 0 * * * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0 * * * *").unwrap();
         let t = |hour| utc(2021, 6, 15, hour, 0, 0);
         let hours = |times: Vec<ZonedDateTime>| times.iter().map(|t| t.hour()).collect::<Vec<_>>();
 
@@ -775,7 +782,7 @@ mod tests {
 
     #[test]
     fn test_fire_times_unbounded() {
-        let schedule = Dialect::quartz().parse("0 0 0 1 1 * 2000-2002").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 1 * 2000-2002").unwrap();
         let years = |times: Vec<ZonedDateTime>| times.iter().map(|t| t.year()).collect::<Vec<_>>();
         // A range without bounds yields every fire time, in UTC.
         let all: Vec<_> = schedule.fire_times(..).collect();
@@ -792,7 +799,7 @@ mod tests {
             Some(utc(2002, 1, 1, 0, 0, 0))
         );
         // Searches end with 3000.
-        let schedule = Dialect::quartz().parse("0 0 0 1 1 * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0 0 1 1 * *").unwrap();
         assert_eq!(
             schedule.fire_times(..).next_back(),
             Some(utc(3000, 1, 1, 0, 0, 0))
@@ -805,7 +812,7 @@ mod tests {
 
     #[test]
     fn test_fire_times_time_zone() {
-        let schedule = Dialect::quartz().parse("0 0 12 * * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0 12 * * *").unwrap();
         let paris = TimeZone::get("Europe/Paris").unwrap();
         let start = local(&paris, 2021, 6, 15, 0, 0, 0);
         let end = utc(2021, 6, 17, 0, 0, 0);
@@ -834,7 +841,7 @@ mod tests {
         // first at +02:00, then at +01:00. Bounds compare instants, so a
         // range can start in the first pass and end in the second.
         let paris = TimeZone::get("Europe/Paris").unwrap();
-        let schedule = Dialect::quartz().parse("0 0/20 * * * *").unwrap();
+        let schedule = lenient_quartz().parse("0 0/20 * * * *").unwrap();
         let at = |s: &str| {
             s.parse::<Timestamp>()
                 .unwrap()
@@ -864,18 +871,18 @@ mod tests {
     #[test]
     fn test_year_limits() {
         // Expressions can name years from 1970 to 3000.
-        assert!(Dialect::quartz().parse("0 0 0 1 1 * 3000").is_ok());
-        assert!(Dialect::quartz().parse("0 0 0 1 1 * 3001").is_err());
-        assert!(Dialect::quartz().parse("0 0 0 1 1 * 1969").is_err());
-        let named = Dialect::quartz().parse("0 0 0 1 1 * 2980/5").unwrap();
+        assert!(lenient_quartz().parse("0 0 0 1 1 * 3000").is_ok());
+        assert!(lenient_quartz().parse("0 0 0 1 1 * 3001").is_err());
+        assert!(lenient_quartz().parse("0 0 0 1 1 * 1969").is_err());
+        let named = lenient_quartz().parse("0 0 0 1 1 * 2980/5").unwrap();
         assert_eq!(named.years().iter().next_back(), Some(3000));
         assert!(!named.years().is_all());
 
         // A year field of `*`, none, or every year named, covers every year
         // from 1970 to 3000.
-        let any_year = Dialect::quartz().parse("0 0 0 1 1 *").unwrap();
+        let any_year = lenient_quartz().parse("0 0 0 1 1 *").unwrap();
         for expression in ["0 0 0 1 1 * *", "0 0 0 1 1 *", "0 0 0 1 1 * 1970-3000"] {
-            let schedule = Dialect::quartz().parse(expression).unwrap();
+            let schedule = lenient_quartz().parse(expression).unwrap();
             let years = schedule.years();
             assert!(years.is_all(), "{expression}");
             assert_eq!(years.count(), 3000 - 1970 + 1);

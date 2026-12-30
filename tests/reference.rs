@@ -13,11 +13,22 @@
 //! The reference only handles fixed offsets. Daylight-saving behavior is
 //! covered by the golden-file test in `tests/golden.rs`.
 
-use cron::{Dialect, Schedule, TimeUnitSpec};
+use cron::{Dialect, Presence, Schedule, TimeUnitSpec, WeekdayNumbering};
 use jiff::civil::{date, Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
 use std::ops::Bound;
+
+/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
+/// leniently, so `?` is optional, as in versions 0.18 and earlier. These
+/// tests are about schedules, not about Quartz's syntax rules.
+fn lenient_quartz() -> Dialect {
+    Dialect::builder()
+        .seconds(Presence::Required)
+        .years(Presence::Optional)
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build()
+}
 
 /// A small deterministic generator (xorshift64*), so no extra dependency is
 /// needed and every run sees the same expressions.
@@ -244,7 +255,7 @@ fn search_matches_brute_force_reference() {
     let mut checked = 0;
     for _ in 0..2000 {
         let expression = expression(&mut rng);
-        let schedule = match Dialect::quartz().parse(&expression) {
+        let schedule = match lenient_quartz().parse(&expression) {
             Ok(schedule) => schedule,
             // The generator can produce ranges the parser rejects (for
             // example a step larger than the field); those are not
@@ -294,7 +305,7 @@ fn bounded_ranges_match_brute_force_reference_from_both_ends() {
     let mut checked = 0;
     for _ in 0..1500 {
         let expression = expression(&mut rng);
-        let Ok(schedule) = Dialect::quartz().parse(&expression) else {
+        let Ok(schedule) = lenient_quartz().parse(&expression) else {
             continue;
         };
         let base_year = if schedule.years().is_all() {

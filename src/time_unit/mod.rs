@@ -65,7 +65,7 @@ impl DoubleEndedIterator for OrdinalRangeIter<'_> {
 /// use cron::{Dialect, TimeUnitSpec};
 /// use std::ops::Bound::{Included,Excluded};
 ///
-/// let expression = "* * * * * * 2015-2044";
+/// let expression = "* * * * * ? 2015-2044";
 /// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
 ///
 /// // Membership
@@ -97,7 +97,7 @@ pub trait TimeUnitSpec {
     /// ```
     /// use cron::{Dialect, TimeUnitSpec};
     ///
-    /// let expression = "* * * * * * 2015-2044";
+    /// let expression = "* * * * * ? 2015-2044";
     /// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
     ///
     /// // Membership
@@ -235,6 +235,15 @@ where
         self.ordinals().len() == max_supported_ordinals
     }
 
+    /// The end of a range written as `start-end`, before the range is
+    /// checked. Most fields use `end` as written. A field can override this
+    /// to give some backward ranges a meaning, as the crontab day-of-week
+    /// field does for `5-0` (Friday to Sunday); the override can look at
+    /// `start` to tell such a range apart.
+    fn range_end(_start: Ordinal, end: Ordinal) -> Ordinal {
+        end
+    }
+
     /// Whether the field accepts `?`, which means every value.
     fn accepts_any() -> bool {
         false
@@ -296,6 +305,7 @@ where
             .into()),
             Point(ordinal) => Ok(ordinal..=ordinal),
             Range(start, end) => {
+                let end = Self::range_end(start, end);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
@@ -309,7 +319,7 @@ where
             }
             NamedRange(ref start_name, ref end_name) => {
                 let start = Self::ordinal_from_name(start_name)?;
-                let end = Self::ordinal_from_name(end_name)?;
+                let end = Self::range_end(start, Self::ordinal_from_name(end_name)?);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(

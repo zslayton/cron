@@ -66,10 +66,17 @@ month, month and day of week), with Sunday as 0 or 7, names such as `Mon` and
 shortcuts `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`,
 `@midnight` and `@hourly` are accepted.
 
-A `Dialect` reads other conventions. `Dialect::quartz()` reads Quartz
-expressions, which start with a seconds field, may end with a year field, and
-number Sunday as 1. It reads expressions as versions 0.18 and earlier did by
-default:
+The default also accepts syntax from other dialects whose meaning is
+unambiguous, such as `?` and full names like `monday`. A `Dialect` reads
+expressions with other conventions:
+
+- `Dialect::crontab()` accepts exactly what a crontab accepts, as cronie
+  reads it.
+- `Dialect::quartz()` accepts exactly what Quartz accepts: a seconds field,
+  an optional year field, Sunday as 1, and `?` in exactly one of the day
+  fields.
+- `Dialect::builder()` starts from the default conventions and changes the
+  ones given.
 
 ```rust
 use cron::{Dialect, Presence};

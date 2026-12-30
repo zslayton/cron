@@ -11,10 +11,21 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use cron::{Dialect, Schedule};
+use cron::{Dialect, Presence, Schedule, WeekdayNumbering};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
+
+/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
+/// leniently, so `?` is optional, as in versions 0.18 and earlier. These
+/// benchmarks are about schedules, not about Quartz's syntax rules.
+fn lenient_quartz() -> Dialect {
+    Dialect::builder()
+        .seconds(Presence::Required)
+        .years(Presence::Optional)
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build()
+}
 
 /// A local date and time in `zone`.
 fn at(
@@ -39,7 +50,7 @@ fn utc(year: i16, month: i8, day: i8) -> ZonedDateTime {
 }
 
 fn schedule(expression: &str) -> Schedule {
-    Dialect::quartz().parse(expression).unwrap()
+    lenient_quartz().parse(expression).unwrap()
 }
 
 fn bench_parse(c: &mut Criterion) {
@@ -53,7 +64,7 @@ fn bench_parse(c: &mut Criterion) {
         ("year_range_with_step", "0 0 0 29 2 * 2024-2096/4"),
     ] {
         group.bench_with_input(BenchmarkId::from_parameter(name), expression, |b, e| {
-            b.iter(|| Dialect::quartz().parse(black_box(e)).unwrap())
+            b.iter(|| lenient_quartz().parse(black_box(e)).unwrap())
         });
     }
     group.finish();
@@ -166,7 +177,7 @@ fn bench_single_lookup(c: &mut Criterion) {
     group.bench_function("clone_schedule", |b| {
         b.iter(|| black_box(&schedule).clone())
     });
-    let named_years = Dialect::quartz().parse("0 0 0 29 2 * 2024-2096/4").unwrap();
+    let named_years = lenient_quartz().parse("0 0 0 29 2 * 2024-2096/4").unwrap();
     group.bench_function("clone_schedule_with_named_years", |b| {
         b.iter(|| black_box(&named_years).clone())
     });
