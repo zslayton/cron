@@ -54,6 +54,10 @@ fires at 09:30 local time there. When clocks go forward, fire times in the
 skipped period do not occur. When clocks go back, fire times in the repeated
 period occur once in each pass.
 
+Schedules fire from 1970 to the year 3000. An expression can name years from
+1970 to 2160, as in `0 0 12 1 1 * 2030-2040`; with a year field of `*`, or none,
+a schedule fires in every year up to 3000.
+
 ## Using cron with chrono
 
 Versions 0.17 and earlier used [chrono](https://docs.rs/chrono). Since 0.18,

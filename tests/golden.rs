@@ -216,12 +216,51 @@ const CASES: &[Case] = &[
         "UTC",
         "2001-01-01T00:00:00Z",
     ),
-    // 2100 is the last supported year; nothing comes after it.
+    // A single named year: nothing comes after its last fire time, or before
+    // its first.
     case(
-        "last_supported_year",
+        "single_named_year",
         "0 0 0 31 12 * 2100",
         "UTC",
         "2099-01-01T00:00:00Z",
+    ),
+    // 2160 is the last year an expression can name.
+    case(
+        "last_nameable_year",
+        "0 0 0 31 12 * 2157-2160",
+        "UTC",
+        "2158-06-01T00:00:00Z",
+    ),
+    // A year step without an end runs up to 2160: 2140, 2147, 2154, but not
+    // 2161.
+    case(
+        "open_year_step_ends_with_2160",
+        "0 0 0 1 1 * 2140/7",
+        "UTC",
+        "2150-06-01T00:00:00Z",
+    ),
+    // Without a year field, a schedule keeps firing past 2160, the last year
+    // an expression can name.
+    case(
+        "any_year_continues_past_2160",
+        "0 0 12 1 1 *",
+        "UTC",
+        "2158-06-01T00:00:00Z",
+    ),
+    // Searches end with 3000: nothing comes after its last fire time.
+    case(
+        "any_year_ends_with_3000",
+        "0 0 0 1 1,7 *",
+        "UTC",
+        "2998-03-01T00:00:00Z",
+    ),
+    // A start after 3000: nothing comes after it, and going back starts from
+    // the end of 3000.
+    case(
+        "start_after_last_searched_year",
+        "0 0 0 1 1 *",
+        "UTC",
+        "3050-06-01T00:00:00Z",
     ),
     // Regression for #159: going back into an earlier year must not keep the
     // starting month and day as limits.

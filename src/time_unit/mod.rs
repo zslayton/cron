@@ -13,9 +13,10 @@ pub use self::minutes::Minutes;
 pub use self::months::Months;
 pub use self::seconds::Seconds;
 pub use self::years::Years;
+pub(crate) use self::years::{FIRST_YEAR, LAST_SEARCHED_YEAR};
 
 use crate::error::*;
-use crate::ordinal::{BitIter, Bits, Ordinal};
+use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
 use crate::specifier::{RootSpecifier, Specifier};
 use std::borrow::Cow;
 use std::ops::{Bound, RangeBounds, RangeInclusive};
@@ -23,7 +24,7 @@ use std::ops::{Bound, RangeBounds, RangeInclusive};
 /// An iterator over the ordinals of a [`TimeUnitSpec`], from lowest to
 /// highest. See [`TimeUnitSpec::iter`].
 pub struct OrdinalIter<'a> {
-    bits: BitIter<'a>,
+    bits: OrdinalsIter<'a>,
 }
 
 impl Iterator for OrdinalIter<'_> {
@@ -42,7 +43,7 @@ impl DoubleEndedIterator for OrdinalIter<'_> {
 /// An iterator over the ordinals of a [`TimeUnitSpec`] within a range, from
 /// lowest to highest. See [`TimeUnitSpec::range`].
 pub struct OrdinalRangeIter<'a> {
-    bits: BitIter<'a>,
+    bits: OrdinalsIter<'a>,
 }
 
 impl Iterator for OrdinalRangeIter<'_> {
@@ -214,8 +215,7 @@ where
     }
 
     fn is_all(&self) -> bool {
-        let max_supported_ordinals = Self::inclusive_max() - Self::inclusive_min() + 1;
-        self.ordinals().len() == max_supported_ordinals
+        self.allows_all()
     }
 }
 
@@ -229,7 +229,13 @@ where
     fn name() -> Cow<'static, str>;
     fn inclusive_min() -> Ordinal;
     fn inclusive_max() -> Ordinal;
-    fn ordinals(&self) -> Bits<'_>;
+    fn ordinals(&self) -> Ordinals<'_>;
+
+    /// Whether the field allows every value. See [`TimeUnitSpec::is_all`].
+    fn allows_all(&self) -> bool {
+        let max_supported_ordinals = Self::inclusive_max() - Self::inclusive_min() + 1;
+        self.ordinals().len() == max_supported_ordinals
+    }
 
     fn from_ordinal(ordinal: Ordinal) -> Self {
         Self::from_ordinals([ordinal])

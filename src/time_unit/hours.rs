@@ -1,4 +1,4 @@
-use crate::ordinal::{Bits, Ordinal, OrdinalSet};
+use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
 use std::borrow::Cow;
 
@@ -27,7 +27,7 @@ impl TimeUnitField for Hours {
     fn inclusive_max() -> Ordinal {
         23
     }
-    fn ordinals(&self) -> Bits<'_> {
-        self.ordinals.bits()
+    fn ordinals(&self) -> Ordinals<'_> {
+        Ordinals::Bits(self.ordinals.bits())
     }
 }

@@ -1,6 +1,7 @@
 //! Sets of the values a schedule's fields can take.
 
 use std::fmt;
+use std::ops::RangeInclusive;
 
 pub type Ordinal = u32;
 
@@ -192,6 +193,73 @@ impl DoubleEndedIterator for BitIter<'_> {
     }
 }
 
+/// The ordinals of a field: either the bits of an [`OrdinalSet`], or every
+/// ordinal in a span, which needs no bits at all.
+#[derive(Clone, Copy)]
+pub enum Ordinals<'a> {
+    Bits(Bits<'a>),
+    /// Every ordinal from the first to the second, both inclusive.
+    Span(Ordinal, Ordinal),
+}
+
+impl<'a> Ordinals<'a> {
+    pub(crate) fn contains(&self, ordinal: Ordinal) -> bool {
+        match self {
+            Ordinals::Bits(bits) => bits.contains(ordinal),
+            Ordinals::Span(first, last) => (*first..=*last).contains(&ordinal),
+        }
+    }
+
+    pub(crate) fn len(&self) -> Ordinal {
+        match self {
+            Ordinals::Bits(bits) => bits.len(),
+            Ordinals::Span(first, last) => last - first + 1,
+        }
+    }
+
+    pub(crate) fn iter(&self) -> OrdinalsIter<'a> {
+        match self {
+            Ordinals::Bits(bits) => OrdinalsIter::Bits(bits.iter()),
+            Ordinals::Span(first, last) => OrdinalsIter::Span(*first..=*last),
+        }
+    }
+
+    /// The ordinals from `lo` to `hi`, both inclusive. Empty if `lo > hi`.
+    pub(crate) fn range(&self, lo: Ordinal, hi: Ordinal) -> OrdinalsIter<'a> {
+        match self {
+            Ordinals::Bits(bits) => OrdinalsIter::Bits(bits.range(lo, hi)),
+            Ordinals::Span(first, last) => OrdinalsIter::Span(lo.max(*first)..=hi.min(*last)),
+        }
+    }
+}
+
+/// The ordinals of an [`Ordinals`] within a window, from either end.
+#[derive(Clone, Debug)]
+pub enum OrdinalsIter<'a> {
+    Bits(BitIter<'a>),
+    Span(RangeInclusive<Ordinal>),
+}
+
+impl Iterator for OrdinalsIter<'_> {
+    type Item = Ordinal;
+
+    fn next(&mut self) -> Option<Ordinal> {
+        match self {
+            OrdinalsIter::Bits(bits) => bits.next(),
+            OrdinalsIter::Span(span) => span.next(),
+        }
+    }
+}
+
+impl DoubleEndedIterator for OrdinalsIter<'_> {
+    fn next_back(&mut self) -> Option<Ordinal> {
+        match self {
+            OrdinalsIter::Bits(bits) => bits.next_back(),
+            OrdinalsIter::Span(span) => span.next_back(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +352,30 @@ mod tests {
                     "{lo}..={hi}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn span_matches_bits_holding_the_same_ordinals() {
+        let set = OrdinalSet::<3, 1970>::full(1980, 2100);
+        let (bits, span) = (Ordinals::Bits(set.bits()), Ordinals::Span(1980, 2100));
+        assert_eq!(bits.len(), span.len());
+        assert!(bits.iter().eq(span.iter()));
+        for probe in 1960..2170 {
+            assert_eq!(bits.contains(probe), span.contains(probe), "{probe}");
+        }
+        for (lo, hi) in [
+            (0, 5000),
+            (1990, 2000),
+            (2000, 1990),
+            (1950, 1985),
+            (2099, 3000),
+        ] {
+            assert!(bits.range(lo, hi).eq(span.range(lo, hi)), "{lo}..={hi}");
+            assert!(
+                bits.range(lo, hi).rev().eq(span.range(lo, hi).rev()),
+                "{lo}..={hi}"
+            );
         }
     }
 
