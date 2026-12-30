@@ -15,44 +15,46 @@ pub use self::seconds::Seconds;
 pub use self::years::Years;
 
 use crate::error::*;
-use crate::ordinal::{Ordinal, OrdinalSet};
+use crate::ordinal::{BitIter, Bits, Ordinal};
 use crate::specifier::{RootSpecifier, Specifier};
 use std::borrow::Cow;
-use std::collections::btree_set;
-use std::iter;
-use std::ops::RangeBounds;
+use std::ops::{Bound, RangeBounds, RangeInclusive};
 
+/// An iterator over the ordinals of a [`TimeUnitSpec`], from lowest to
+/// highest. See [`TimeUnitSpec::iter`].
 pub struct OrdinalIter<'a> {
-    set_iter: btree_set::Iter<'a, Ordinal>,
+    bits: BitIter<'a>,
 }
 
 impl Iterator for OrdinalIter<'_> {
     type Item = Ordinal;
     fn next(&mut self) -> Option<Ordinal> {
-        self.set_iter.next().copied()
+        self.bits.next()
     }
 }
 
 impl DoubleEndedIterator for OrdinalIter<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.set_iter.next_back().copied()
+        self.bits.next_back()
     }
 }
 
+/// An iterator over the ordinals of a [`TimeUnitSpec`] within a range, from
+/// lowest to highest. See [`TimeUnitSpec::range`].
 pub struct OrdinalRangeIter<'a> {
-    range_iter: btree_set::Range<'a, Ordinal>,
+    bits: BitIter<'a>,
 }
 
 impl Iterator for OrdinalRangeIter<'_> {
     type Item = Ordinal;
     fn next(&mut self) -> Option<Ordinal> {
-        self.range_iter.next().copied()
+        self.bits.next()
     }
 }
 
 impl DoubleEndedIterator for OrdinalRangeIter<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.range_iter.next_back().copied()
+        self.bits.next_back()
     }
 }
 
@@ -177,28 +179,43 @@ where
     T: TimeUnitField,
 {
     fn includes(&self, ordinal: Ordinal) -> bool {
-        self.ordinals().contains(&ordinal)
+        self.ordinals().contains(ordinal)
     }
     fn iter(&self) -> OrdinalIter<'_> {
         OrdinalIter {
-            set_iter: TimeUnitField::ordinals(self).iter(),
+            bits: self.ordinals().iter(),
         }
     }
     fn range<R>(&'_ self, range: R) -> OrdinalRangeIter<'_>
     where
         R: RangeBounds<Ordinal>,
     {
+        // An empty range is represented by `lo > hi`.
+        let lo = match range.start_bound() {
+            Bound::Included(&lo) => Some(lo),
+            Bound::Excluded(&lo) => lo.checked_add(1),
+            Bound::Unbounded => Some(Ordinal::MIN),
+        };
+        let hi = match range.end_bound() {
+            Bound::Included(&hi) => Some(hi),
+            Bound::Excluded(&hi) => hi.checked_sub(1),
+            Bound::Unbounded => Some(Ordinal::MAX),
+        };
+        let (lo, hi) = match (lo, hi) {
+            (Some(lo), Some(hi)) => (lo, hi),
+            _ => (1, 0),
+        };
         OrdinalRangeIter {
-            range_iter: TimeUnitField::ordinals(self).range(range),
+            bits: self.ordinals().range(lo, hi),
         }
     }
     fn count(&self) -> u32 {
-        self.ordinals().len() as u32
+        self.ordinals().len()
     }
 
     fn is_all(&self) -> bool {
         let max_supported_ordinals = Self::inclusive_max() - Self::inclusive_min() + 1;
-        self.ordinals().len() == max_supported_ordinals as usize
+        self.ordinals().len() == max_supported_ordinals
     }
 }
 
@@ -206,26 +223,24 @@ pub trait TimeUnitField
 where
     Self: Sized,
 {
-    fn from_optional_ordinal_set(ordinal_set: Option<OrdinalSet>) -> Self;
+    /// The field with exactly the given ordinals, which must already be
+    /// validated.
+    fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self;
     fn name() -> Cow<'static, str>;
     fn inclusive_min() -> Ordinal;
     fn inclusive_max() -> Ordinal;
-    fn ordinals(&self) -> &OrdinalSet;
+    fn ordinals(&self) -> Bits<'_>;
 
     fn from_ordinal(ordinal: Ordinal) -> Self {
-        Self::from_ordinal_set(iter::once(ordinal).collect())
+        Self::from_ordinals([ordinal])
     }
 
-    fn supported_ordinals() -> OrdinalSet {
-        (Self::inclusive_min()..Self::inclusive_max() + 1).collect()
+    fn supported_ordinals() -> RangeInclusive<Ordinal> {
+        Self::inclusive_min()..=Self::inclusive_max()
     }
 
     fn all() -> Self {
-        Self::from_optional_ordinal_set(None)
-    }
-
-    fn from_ordinal_set(ordinal_set: OrdinalSet) -> Self {
-        Self::from_optional_ordinal_set(Some(ordinal_set))
+        Self::from_ordinals(Self::supported_ordinals())
     }
 
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
@@ -259,12 +274,14 @@ where
         }
     }
 
-    fn ordinals_from_specifier(specifier: &Specifier) -> Result<OrdinalSet, Error> {
+    /// The ordinals a specifier stands for, in ascending order. Single points
+    /// are not validated here.
+    fn ordinals_from_specifier(specifier: &Specifier) -> Result<Vec<Ordinal>, Error> {
         use self::Specifier::*;
         //println!("ordinals_from_specifier for {} => {:?}", Self::name(), specifier);
         match *specifier {
-            All => Ok(Self::supported_ordinals()),
-            Point(ordinal) => Ok(([ordinal]).iter().cloned().collect()),
+            All => Ok(Self::supported_ordinals().collect()),
+            Point(ordinal) => Ok(vec![ordinal]),
             Range(start, end) => {
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok((start..end + 1).collect()),
@@ -294,7 +311,9 @@ where
         }
     }
 
-    fn ordinals_from_root_specifier(root_specifier: &RootSpecifier) -> Result<OrdinalSet, Error> {
+    /// The ordinals a root specifier stands for, in ascending order. Single
+    /// points are not validated here.
+    fn ordinals_from_root_specifier(root_specifier: &RootSpecifier) -> Result<Vec<Ordinal>, Error> {
         let ordinals = match root_specifier {
             RootSpecifier::Specifier(specifier) => Self::ordinals_from_specifier(specifier)?,
             RootSpecifier::Period(_, 0) => Err(ErrorKind::Expression(
@@ -311,7 +330,7 @@ where
                     .into());
                 }
 
-                let base_set = match start {
+                let base: Vec<Ordinal> = match start {
                     // A point prior to a period implies a range whose start is the specified
                     // point and terminating inclusively with the inclusive max
                     Specifier::Point(start) => {
@@ -320,12 +339,9 @@ where
                     }
                     specifier => Self::ordinals_from_specifier(specifier)?,
                 };
-                base_set.into_iter().step_by(*step as usize).collect()
+                base.into_iter().step_by(*step as usize).collect()
             }
-            RootSpecifier::NamedPoint(ref name) => ([Self::ordinal_from_name(name)?])
-                .iter()
-                .cloned()
-                .collect::<OrdinalSet>(),
+            RootSpecifier::NamedPoint(ref name) => vec![Self::ordinal_from_name(name)?],
         };
         Ok(ordinals)
     }

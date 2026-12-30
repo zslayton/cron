@@ -1,19 +1,21 @@
-use crate::ordinal::{Ordinal, OrdinalSet};
+use crate::ordinal::{Bits, Ordinal, OrdinalSet};
 use crate::time_unit::TimeUnitField;
-use once_cell::sync::Lazy;
 use std::borrow::Cow;
 
-static ALL: Lazy<OrdinalSet> = Lazy::new(DaysOfMonth::supported_ordinals);
-
-#[derive(Clone, Debug, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DaysOfMonth {
-    ordinals: Option<OrdinalSet>,
+    ordinals: OrdinalSet<1, 0>,
 }
 
 impl TimeUnitField for DaysOfMonth {
-    fn from_optional_ordinal_set(ordinal_set: Option<OrdinalSet>) -> Self {
+    fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
         DaysOfMonth {
-            ordinals: ordinal_set,
+            ordinals: OrdinalSet::new(ordinals),
+        }
+    }
+    fn all() -> Self {
+        DaysOfMonth {
+            ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
     fn name() -> Cow<'static, str> {
@@ -25,16 +27,7 @@ impl TimeUnitField for DaysOfMonth {
     fn inclusive_max() -> Ordinal {
         31
     }
-    fn ordinals(&self) -> &OrdinalSet {
-        match &self.ordinals {
-            Some(ordinal_set) => ordinal_set,
-            None => &ALL,
-        }
-    }
-}
-
-impl PartialEq for DaysOfMonth {
-    fn eq(&self, other: &DaysOfMonth) -> bool {
-        self.ordinals() == other.ordinals()
+    fn ordinals(&self) -> Bits<'_> {
+        self.ordinals.bits()
     }
 }

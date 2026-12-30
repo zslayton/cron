@@ -17,7 +17,6 @@ name = "cron"
 [dependencies]
 jiff = { version = "1", default-features = false, features = ["std"] }
 winnow = "1.0.5"
-once_cell = "1.10"
 phf = { version = "0.14", features = ["macros"] }
 serde = {version = "1.0.164", optional = true }
 
@@ -26,6 +25,7 @@ serde = {version = "1.0.164", optional = true }
 # from the system's copy, so they give the same results on every machine.
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 serde_test = "1.0.164"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 # Dev-dependency for feature "serde".
 # Optional dev-dependencies are not supported yet.
@@ -34,3 +34,7 @@ postcard = { version = "1.0.10", default-features = false, features = ["use-std"
 
 [features]
 serde = ["dep:serde"]
+
+[[bench]]
+name = "schedule"
+harness = false
