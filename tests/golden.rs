@@ -224,30 +224,22 @@ const CASES: &[Case] = &[
         "UTC",
         "2099-01-01T00:00:00Z",
     ),
-    // 2160 is the last year an expression can name.
+    // 3000 is the last year an expression can name.
     case(
         "last_nameable_year",
-        "0 0 0 31 12 * 2157-2160",
+        "0 0 0 31 12 * 2997-3000",
         "UTC",
-        "2158-06-01T00:00:00Z",
+        "2998-06-01T00:00:00Z",
     ),
-    // A year step without an end runs up to 2160: 2140, 2147, 2154, but not
-    // 2161.
+    // A year step without an end runs up to 3000: 2980, 2987, 2994, but not
+    // 3001.
     case(
-        "open_year_step_ends_with_2160",
-        "0 0 0 1 1 * 2140/7",
+        "open_year_step_ends_with_3000",
+        "0 0 0 1 1 * 2980/7",
         "UTC",
-        "2150-06-01T00:00:00Z",
+        "2990-06-01T00:00:00Z",
     ),
-    // Without a year field, a schedule keeps firing past 2160, the last year
-    // an expression can name.
-    case(
-        "any_year_continues_past_2160",
-        "0 0 12 1 1 *",
-        "UTC",
-        "2158-06-01T00:00:00Z",
-    ),
-    // Searches end with 3000: nothing comes after its last fire time.
+    // Schedules end with 3000: nothing comes after its last fire time.
     case(
         "any_year_ends_with_3000",
         "0 0 0 1 1,7 *",
@@ -257,7 +249,7 @@ const CASES: &[Case] = &[
     // A start after 3000: nothing comes after it, and going back starts from
     // the end of 3000.
     case(
-        "start_after_last_searched_year",
+        "start_after_last_year",
         "0 0 0 1 1 *",
         "UTC",
         "3050-06-01T00:00:00Z",

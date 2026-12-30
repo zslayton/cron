@@ -13,7 +13,7 @@ pub use self::minutes::Minutes;
 pub use self::months::Months;
 pub use self::seconds::Seconds;
 pub use self::years::Years;
-pub(crate) use self::years::{FIRST_YEAR, LAST_SEARCHED_YEAR};
+pub(crate) use self::years::{FIRST_YEAR, LAST_YEAR};
 
 use crate::error::*;
 use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
@@ -280,17 +280,16 @@ where
         }
     }
 
-    /// The ordinals a specifier stands for, in ascending order. Single points
-    /// are not validated here.
-    fn ordinals_from_specifier(specifier: &Specifier) -> Result<Vec<Ordinal>, Error> {
+    /// The ordinals a specifier stands for: always a contiguous range. Single
+    /// points are not validated here.
+    fn ordinals_from_specifier(specifier: &Specifier) -> Result<RangeInclusive<Ordinal>, Error> {
         use self::Specifier::*;
-        //println!("ordinals_from_specifier for {} => {:?}", Self::name(), specifier);
         match *specifier {
-            All => Ok(Self::supported_ordinals().collect()),
-            Point(ordinal) => Ok(vec![ordinal]),
+            All => Ok(Self::supported_ordinals()),
+            Point(ordinal) => Ok(ordinal..=ordinal),
             Range(start, end) => {
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
-                    (Ok(start), Ok(end)) if start <= end => Ok((start..end + 1).collect()),
+                    (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
                         "Invalid range for {}: {}-{}",
                         Self::name(),
@@ -304,7 +303,7 @@ where
                 let start = Self::ordinal_from_name(start_name)?;
                 let end = Self::ordinal_from_name(end_name)?;
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
-                    (Ok(start), Ok(end)) if start <= end => Ok((start..end + 1).collect()),
+                    (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
                         "Invalid named range for {}: {}-{}",
                         Self::name(),
@@ -321,7 +320,9 @@ where
     /// points are not validated here.
     fn ordinals_from_root_specifier(root_specifier: &RootSpecifier) -> Result<Vec<Ordinal>, Error> {
         let ordinals = match root_specifier {
-            RootSpecifier::Specifier(specifier) => Self::ordinals_from_specifier(specifier)?,
+            RootSpecifier::Specifier(specifier) => {
+                Self::ordinals_from_specifier(specifier)?.collect()
+            }
             RootSpecifier::Period(_, 0) => Err(ErrorKind::Expression(
                 "range step cannot be zero".to_string(),
             ))?,
@@ -336,12 +337,12 @@ where
                     .into());
                 }
 
-                let base: Vec<Ordinal> = match start {
+                let base = match start {
                     // A point prior to a period implies a range whose start is the specified
                     // point and terminating inclusively with the inclusive max
                     Specifier::Point(start) => {
                         let start = Self::validate_ordinal(*start)?;
-                        (start..=Self::inclusive_max()).collect()
+                        start..=Self::inclusive_max()
                     }
                     specifier => Self::ordinals_from_specifier(specifier)?,
                 };

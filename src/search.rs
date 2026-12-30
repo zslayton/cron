@@ -23,7 +23,7 @@ use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::time_unit::{
     DaysOfMonth, Hours, Minutes, Months, Seconds, TimeUnitField, TimeUnitSpec, FIRST_YEAR,
-    LAST_SEARCHED_YEAR,
+    LAST_YEAR,
 };
 
 /// Which way a search moves through time.
@@ -137,7 +137,7 @@ impl ScheduleFields {
     /// The first local date and time that matches every field, searching in
     /// `direction` from `start`. With [`Bound::Inclusive`], `start` itself is
     /// returned if it matches. Returns `None` if nothing matches between
-    /// `start` and the end of the searched years (1970 to 3000) in that
+    /// `start` and the end of the supported years (1970 to 3000) in that
     /// direction.
     ///
     /// The search is an odometer: it walks the years, and within each year
@@ -156,7 +156,7 @@ impl ScheduleFields {
         // calculation for them.
         let all_days_of_week = self.days_of_week.is_all();
 
-        let years = direction.window(true, start.year as Ordinal, FIRST_YEAR, LAST_SEARCHED_YEAR);
+        let years = direction.window(true, start.year as Ordinal, FIRST_YEAR, LAST_YEAR);
         for year in direction.walk(self.years.ordinals(), years.0, years.1) {
             let year_at_start = year == start.year as Ordinal;
 
@@ -261,7 +261,7 @@ fn clamp_to_supported_years(
     bound: Bound,
 ) -> Option<(LocalDateTime, Bound)> {
     let first_year = FIRST_YEAR as i32;
-    let last_year = LAST_SEARCHED_YEAR as i32;
+    let last_year = LAST_YEAR as i32;
     let first = LocalDateTime {
         year: first_year,
         month: 1,
@@ -630,18 +630,8 @@ mod tests {
     }
 
     #[test]
-    fn any_year_runs_to_the_last_searched_year() {
-        // Without a year field, a schedule fires up to 3000, past the last
-        // year an expression can name (2160).
-        assert_eq!(
-            first(
-                "0 0 0 1 1 *",
-                "2150-06-01T00:00:00",
-                Direction::Forward,
-                Bound::Exclusive
-            ),
-            Some(local("2151-01-01T00:00:00"))
-        );
+    fn years_run_to_3000() {
+        // With or without named years, schedules fire up to 3000.
         assert_eq!(
             first(
                 "0 0 0 1 1 *",
@@ -651,24 +641,43 @@ mod tests {
             ),
             Some(local("3000-01-01T00:00:00"))
         );
-        // Named years end with 2160, also when a step leaves the end open.
+        // A step without an end runs up to 3000: 2980, 2985, ..., 3000.
         assert_eq!(
             first(
-                "0 0 0 1 1 * 2150/5",
-                "2156-06-01T00:00:00",
+                "0 0 0 1 1 * 2980/5",
+                "2996-06-01T00:00:00",
                 Direction::Forward,
                 Bound::Exclusive
             ),
-            Some(local("2160-01-01T00:00:00"))
+            Some(local("3000-01-01T00:00:00"))
         );
         assert_eq!(
             first(
-                "0 0 0 1 1 * 2150/5",
-                "2160-06-01T00:00:00",
+                "0 0 0 1 1 * 2980/5",
+                "3000-06-01T00:00:00",
                 Direction::Forward,
                 Bound::Exclusive
             ),
             None
+        );
+        // Named years across the whole range, from either end.
+        assert_eq!(
+            first(
+                "0 0 0 1 1 * 1970,3000",
+                "2500-06-01T00:00:00",
+                Direction::Forward,
+                Bound::Exclusive
+            ),
+            Some(local("3000-01-01T00:00:00"))
+        );
+        assert_eq!(
+            first(
+                "0 0 0 1 1 * 1970,3000",
+                "2500-06-01T00:00:00",
+                Direction::Backward,
+                Bound::Exclusive
+            ),
+            Some(local("1970-01-01T00:00:00"))
         );
     }
 
