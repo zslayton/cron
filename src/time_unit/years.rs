@@ -17,10 +17,18 @@ const _: () = assert!(LAST_YEAR <= OrdinalSet::<WORDS, FIRST_YEAR>::MAX);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Years {
-    // The years named in the expression, or `None` for every year. Most
-    // expressions name no years, so the set is shared rather than stored
-    // inline, which keeps a `Schedule` small and cheap to clone.
-    ordinals: Option<Arc<OrdinalSet<WORDS, FIRST_YEAR>>>,
+    storage: YearStorage,
+}
+
+/// How a [`Years`] field holds its years.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum YearStorage {
+    /// Every year from `FIRST_YEAR` to `LAST_YEAR`, as for `*`.
+    All,
+    /// The years named in the expression.
+    // Most expressions name no years, so the set is shared rather than
+    // stored inline, which keeps a `Schedule` small and cheap to clone.
+    Set(Arc<OrdinalSet<WORDS, FIRST_YEAR>>),
 }
 
 impl TimeUnitField for Years {
@@ -31,11 +39,13 @@ impl TimeUnitField for Years {
             return Self::all();
         }
         Years {
-            ordinals: Some(Arc::new(set)),
+            storage: YearStorage::Set(Arc::new(set)),
         }
     }
     fn all() -> Self {
-        Years { ordinals: None }
+        Years {
+            storage: YearStorage::All,
+        }
     }
     fn name() -> Cow<'static, str> {
         Cow::from("Years")
@@ -47,9 +57,9 @@ impl TimeUnitField for Years {
         LAST_YEAR
     }
     fn ordinals(&self) -> Ordinals<'_> {
-        match &self.ordinals {
-            Some(set) => Ordinals::Bits(set.bits()),
-            None => Ordinals::Span(FIRST_YEAR, LAST_YEAR),
+        match &self.storage {
+            YearStorage::All => Ordinals::Span(FIRST_YEAR, LAST_YEAR),
+            YearStorage::Set(set) => Ordinals::Bits(set.bits()),
         }
     }
 }

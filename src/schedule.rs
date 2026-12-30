@@ -577,8 +577,9 @@ mod test {
 
     #[test]
     fn schedule_is_small_and_needs_no_allocation_to_clone() {
-        // Six fields of one `u64` each, a pointer to the shared named years
-        // (null for `*`), and the shared source (a pointer and a length).
+        // Six fields of one `u64` each, the years (a pointer to the shared
+        // named years, or null for every year), and the shared source (a
+        // pointer and a length).
         assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8);
         assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 16);
         let schedule = Schedule::from_str("0 30 9 * * Mon-Fri").unwrap();
