@@ -1,6 +1,6 @@
 //! Reading expressions with different field layouts through `Dialect`.
 
-use cron::{Dialect, Presence, Schedule};
+use cron::{Dialect, Presence, Schedule, WeekdayNumbering};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
@@ -25,14 +25,97 @@ fn after(schedule: &Schedule, start: &ZonedDateTime, n: usize) -> Vec<ZonedDateT
 
 #[test]
 fn default_dialect_matches_from_str() {
-    for expression in ["0 30 9 * * Mon-Fri", "0 30 9 * * Mon-Fri 2030", "@daily"] {
+    for expression in ["30 9 * * Mon-Fri", "*/5 * 1 * ?", "@daily"] {
         let from_dialect = Dialect::default().parse(expression).unwrap();
         let from_str = Schedule::from_str(expression).unwrap();
         assert!(from_dialect.timeunitspec_eq(&from_str), "{expression}");
         assert_eq!(from_dialect.source(), expression);
     }
-    let error = Dialect::default().parse("30 9 * * Mon-Fri").unwrap_err();
-    assert_eq!(error.to_string(), "expected 6 or 7 fields, found 5");
+}
+
+#[test]
+fn six_or_seven_fields_need_another_dialect() {
+    let hint = "; to read a seconds field, as in Quartz, use `Dialect::quartz()` \
+                or `Dialect::builder().seconds(..)`";
+    for (expression, count) in [("0 30 9 * * Mon-Fri", 6), ("0 30 9 * * Mon-Fri 2030", 7)] {
+        let error = Schedule::from_str(expression).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("expected 5 fields, found {count}{hint}")
+        );
+        assert!(Dialect::quartz().parse(expression).is_ok());
+    }
+}
+
+#[test]
+fn default_numbers_sunday_as_zero_or_seven() {
+    // Friday 2024-03-01. Each expression fires at noon on the listed days of
+    // the following week, Saturday 2024-03-02 to Friday 2024-03-08.
+    let start = utc(2024, 3, 1, 12, 0, 0);
+    let week = |expression: &str| -> Vec<i8> {
+        let schedule = Schedule::from_str(expression).unwrap();
+        schedule
+            .after(&start)
+            .take_while(|t| t.date() <= date(2024, 3, 8))
+            .map(|t| t.day())
+            .collect()
+    };
+    // Saturday 2, Sunday 3, Monday 4, ..., Friday 8.
+    assert_eq!(week("0 12 * * 1-5"), [4, 5, 6, 7, 8]);
+    assert_eq!(week("0 12 * * Mon-Fri"), [4, 5, 6, 7, 8]);
+    assert_eq!(week("0 12 * * 0"), [3]);
+    assert_eq!(week("0 12 * * 7"), [3]);
+    assert_eq!(week("0 12 * * 6"), [2]);
+    // A range through 7 ends with Sunday.
+    assert_eq!(week("0 12 * * 5-7"), [2, 3, 8]);
+    // Steps count from 0: Sunday, Tuesday, Thursday and Saturday.
+    assert_eq!(week("0 12 * * */2"), [2, 3, 5, 7]);
+    assert_eq!(week("0 12 * * *"), [2, 3, 4, 5, 6, 7, 8]);
+    assert!(Schedule::from_str("0 12 * * 8").is_err());
+}
+
+#[test]
+fn quartz_numbers_sunday_as_one() {
+    let start = utc(2024, 3, 1, 12, 0, 0);
+    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    let crontab = Schedule::from_str("0 12 * * 1-5").unwrap();
+    assert!(quartz.timeunitspec_eq(&crontab));
+    assert_eq!(after(&quartz, &start, 5), after(&crontab, &start, 5));
+    assert!(Dialect::quartz().parse("0 0 12 * * 0").is_err());
+}
+
+#[test]
+fn numbering_can_be_chosen_separately_from_the_layout() {
+    let crontab_numbers_with_seconds = Dialect::builder()
+        .seconds(Required)
+        .weekday_numbering(WeekdayNumbering::SundayIsZero)
+        .build();
+    let schedule = crontab_numbers_with_seconds
+        .parse("0 0 12 * * 1-5")
+        .unwrap();
+    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    assert!(schedule.timeunitspec_eq(&quartz));
+}
+
+#[test]
+fn shortcuts_and_their_synonyms() {
+    let parse = |expression: &str| Schedule::from_str(expression).unwrap();
+    assert!(parse("@annually").timeunitspec_eq(&parse("@yearly")));
+    assert!(parse("@midnight").timeunitspec_eq(&parse("@daily")));
+    assert!(parse("@yearly").timeunitspec_eq(&parse("0 0 1 1 *")));
+    assert!(parse("@monthly").timeunitspec_eq(&parse("0 0 1 * *")));
+    assert!(parse("@weekly").timeunitspec_eq(&parse("0 0 * * 0")));
+    assert!(parse("@daily").timeunitspec_eq(&parse("0 0 * * *")));
+    assert!(parse("@hourly").timeunitspec_eq(&parse("0 * * * *")));
+}
+
+#[test]
+fn reboot_is_not_a_schedule() {
+    let error = Schedule::from_str("@reboot").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "@reboot runs a command at startup and names no times, so it is not a schedule"
+    );
 }
 
 #[test]
@@ -101,8 +184,8 @@ fn shortcuts_are_accepted_in_every_layout() {
 fn field_count_errors_name_the_allowed_counts() {
     let message = |dialect: Dialect, expression| dialect.parse(expression).unwrap_err().to_string();
     assert_eq!(
-        message(dialect(Forbidden, Forbidden), "0 30 9 * * Mon"),
-        "expected 5 fields, found 6"
+        message(dialect(Forbidden, Forbidden), "30 9 * Mon"),
+        "expected 5 fields, found 4"
     );
     assert_eq!(
         message(dialect(Optional, Optional), "0 30 9 * * Mon 2030 1"),

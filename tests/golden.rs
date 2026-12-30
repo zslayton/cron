@@ -22,12 +22,11 @@
 //! which tz database version is installed, cases use past dates, or future
 //! dates only in zones whose rules have been stable for decades.
 
-use cron::Schedule;
+use cron::Dialect;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::str::FromStr;
 
 /// How many fire times to record in each direction unless a case says otherwise.
 const DEFAULT_COUNT: usize = 6;
@@ -484,7 +483,8 @@ fn render() -> String {
     .unwrap();
     for case in CASES {
         let tz = TimeZone::get(case.zone).unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let schedule = Schedule::from_str(case.expression)
+        let schedule = Dialect::quartz()
+            .parse(case.expression)
             .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
         let start = case
             .start

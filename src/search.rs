@@ -471,8 +471,8 @@ fn weekday_from_sunday(year: Ordinal, month: Ordinal, day: Ordinal) -> Ordinal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Dialect;
     use jiff::civil::{date, Date};
-    use std::str::FromStr;
 
     fn local(s: &str) -> LocalDateTime {
         to_local(s.parse::<civil::DateTime>().unwrap())
@@ -484,7 +484,7 @@ mod tests {
         direction: Direction,
         bound: Bound,
     ) -> Option<LocalDateTime> {
-        let schedule = Schedule::from_str(expression).unwrap();
+        let schedule = Dialect::quartz().parse(expression).unwrap();
         schedule.fields.first_match(local(start), direction, bound)
     }
 

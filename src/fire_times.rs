@@ -211,7 +211,7 @@ impl FusedIterator for ScheduleIterator {}
 /// use jiff::ZonedDateTime;
 /// use std::str::FromStr;
 ///
-/// let schedule = Schedule::from_str("0 0 * * * *").unwrap();
+/// let schedule = Schedule::from_str("0 * * * *").unwrap();
 /// let now = ZonedDateTime::now();
 /// let next = schedule.after(&now).next();
 /// let prev = schedule.before(now).next();

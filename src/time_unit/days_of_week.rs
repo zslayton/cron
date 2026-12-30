@@ -4,6 +4,8 @@ use crate::time_unit::TimeUnitField;
 use phf::phf_map;
 use std::borrow::Cow;
 
+/// Day names with Sunday as 1, as in Quartz. This is also how days of the
+/// week are stored, whatever an expression's numbering.
 static DAY_OF_WEEK_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
     "sun" => 1,
     "sunday" => 1,
@@ -61,5 +63,113 @@ impl TimeUnitField for DaysOfWeek {
     }
     fn ordinals(&self) -> Ordinals<'_> {
         Ordinals::Bits(self.ordinals.bits())
+    }
+}
+
+/// Day names with Sunday as 0, as in a crontab.
+static SUNDAY_ZERO_DAY_OF_WEEK_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
+    "sun" => 0,
+    "sunday" => 0,
+    "mon" => 1,
+    "monday" => 1,
+    "tue" => 2,
+    "tues" => 2,
+    "tuesday" => 2,
+    "wed" => 3,
+    "wednesday" => 3,
+    "thu" => 4,
+    "thurs" => 4,
+    "thursday" => 4,
+    "fri" => 5,
+    "friday" => 5,
+    "sat" => 6,
+    "saturday" => 6,
+};
+
+/// A day-of-week field numbered as in a crontab: 0 to 6 from Sunday, with 7
+/// also meaning Sunday. Ranges and steps are expanded in this numbering, so
+/// `5-7` is Friday to Sunday and `*/2` is Sunday, Tuesday, Thursday and
+/// Saturday, before the days are converted with `into_days_of_week`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SundayZeroDaysOfWeek {
+    ordinals: OrdinalSet<1, 0>,
+}
+
+impl SundayZeroDaysOfWeek {
+    /// The same days, stored with Sunday as 1.
+    pub fn into_days_of_week(self) -> DaysOfWeek {
+        DaysOfWeek::from_ordinals(self.ordinals.bits().iter().map(|day| day % 7 + 1))
+    }
+}
+
+impl TimeUnitField for SundayZeroDaysOfWeek {
+    fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
+        SundayZeroDaysOfWeek {
+            ordinals: OrdinalSet::new(ordinals),
+        }
+    }
+    fn all() -> Self {
+        SundayZeroDaysOfWeek {
+            ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
+        }
+    }
+    fn accepts_any() -> bool {
+        true
+    }
+    fn name() -> Cow<'static, str> {
+        Cow::from("Days of Week")
+    }
+    fn inclusive_min() -> Ordinal {
+        0
+    }
+    fn inclusive_max() -> Ordinal {
+        7
+    }
+    fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
+        SUNDAY_ZERO_DAY_OF_WEEK_MAP
+            .get(name.to_lowercase().as_ref())
+            .copied()
+            .ok_or_else(|| {
+                ErrorKind::Expression(format!("'{}' is not a valid day of the week.", name)).into()
+            })
+    }
+    fn ordinals(&self) -> Ordinals<'_> {
+        Ordinals::Bits(self.ordinals.bits())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn days(field: SundayZeroDaysOfWeek) -> Vec<Ordinal> {
+        field.into_days_of_week().ordinals().iter().collect()
+    }
+
+    #[test]
+    fn sunday_zero_numbers_convert_to_sunday_one() {
+        // 0 and 7 are both Sunday, stored as 1; Saturday, 6, is stored as 7.
+        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([0])), [1]);
+        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([7])), [1]);
+        assert_eq!(days(SundayZeroDaysOfWeek::from_ordinals([0, 7])), [1]);
+        assert_eq!(
+            days(SundayZeroDaysOfWeek::from_ordinals([1, 2, 3, 4, 5])),
+            [2, 3, 4, 5, 6]
+        );
+        assert_eq!(
+            days(SundayZeroDaysOfWeek::from_ordinals([5, 6, 7])),
+            [1, 6, 7]
+        );
+        assert_eq!(days(SundayZeroDaysOfWeek::all()), [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn names_agree_between_numberings() {
+        for name in DAY_OF_WEEK_MAP.keys() {
+            let sunday_one = DaysOfWeek::ordinal_from_name(name).unwrap();
+            let sunday_zero = SundayZeroDaysOfWeek::ordinal_from_name(name).unwrap();
+            assert_eq!(sunday_zero % 7 + 1, sunday_one, "{name}");
+        }
+        assert_eq!(DAY_OF_WEEK_MAP.len(), SUNDAY_ZERO_DAY_OF_WEEK_MAP.len());
     }
 }

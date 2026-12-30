@@ -7,7 +7,7 @@ mod seconds;
 mod years;
 
 pub use self::days_of_month::DaysOfMonth;
-pub use self::days_of_week::DaysOfWeek;
+pub use self::days_of_week::{DaysOfWeek, SundayZeroDaysOfWeek};
 pub use self::hours::Hours;
 pub use self::minutes::Minutes;
 pub use self::months::Months;
@@ -62,12 +62,11 @@ impl DoubleEndedIterator for OrdinalRangeIter<'_> {
 /// Methods exposing a schedule's configured ordinals for each individual unit of time.
 /// # Example
 /// ```
-/// use cron::{Schedule,TimeUnitSpec};
+/// use cron::{Dialect, TimeUnitSpec};
 /// use std::ops::Bound::{Included,Excluded};
-/// use std::str::FromStr;
 ///
 /// let expression = "* * * * * * 2015-2044";
-/// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
+/// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
 ///
 /// // Membership
 /// assert_eq!(true, schedule.years().includes(2031));
@@ -96,11 +95,10 @@ pub trait TimeUnitSpec {
     /// being described.
     /// # Example
     /// ```
-    /// use cron::{Schedule,TimeUnitSpec};
-    /// use std::str::FromStr;
+    /// use cron::{Dialect, TimeUnitSpec};
     ///
     /// let expression = "* * * * * * 2015-2044";
-    /// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
+    /// let schedule = Dialect::quartz().parse(expression).expect("Failed to parse expression.");
     ///
     /// // Membership
     /// assert_eq!(true, schedule.years().includes(2031));
@@ -115,7 +113,7 @@ pub trait TimeUnitSpec {
     /// use cron::{Schedule,TimeUnitSpec};
     /// use std::str::FromStr;
     ///
-    /// let expression = "* * * * 5-8 * *";
+    /// let expression = "* * * 5-8 *";
     /// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
     ///
     /// // Iterator
@@ -135,7 +133,7 @@ pub trait TimeUnitSpec {
     /// use std::ops::Bound::{Included,Excluded};
     /// use std::str::FromStr;
     ///
-    /// let expression = "* * * 1,15 * * *";
+    /// let expression = "* * 1,15 * *";
     /// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
     ///
     /// // Range Iterator
@@ -153,7 +151,7 @@ pub trait TimeUnitSpec {
     /// use cron::{Schedule,TimeUnitSpec};
     /// use std::str::FromStr;
     ///
-    /// let expression = "* * * 1,15 * * *";
+    /// let expression = "* * 1,15 * *";
     /// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
     ///
     /// assert_eq!(2, schedule.days_of_month().count());
@@ -166,7 +164,7 @@ pub trait TimeUnitSpec {
     /// use cron::{Schedule,TimeUnitSpec};
     /// use std::str::FromStr;
     ///
-    /// let expression = "* * * 1,15 * * *";
+    /// let expression = "* * 1,15 * *";
     /// let schedule = Schedule::from_str(expression).expect("Failed to parse expression.");
     ///
     /// assert_eq!(false, schedule.days_of_month().is_all());

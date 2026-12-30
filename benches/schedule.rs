@@ -9,10 +9,9 @@
 //! ```
 
 use std::hint::black_box;
-use std::str::FromStr;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use cron::Schedule;
+use cron::{Dialect, Schedule};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
@@ -40,7 +39,7 @@ fn utc(year: i16, month: i8, day: i8) -> ZonedDateTime {
 }
 
 fn schedule(expression: &str) -> Schedule {
-    Schedule::from_str(expression).unwrap()
+    Dialect::quartz().parse(expression).unwrap()
 }
 
 fn bench_parse(c: &mut Criterion) {
@@ -54,7 +53,7 @@ fn bench_parse(c: &mut Criterion) {
         ("year_range_with_step", "0 0 0 29 2 * 2024-2096/4"),
     ] {
         group.bench_with_input(BenchmarkId::from_parameter(name), expression, |b, e| {
-            b.iter(|| Schedule::from_str(black_box(e)).unwrap())
+            b.iter(|| Dialect::quartz().parse(black_box(e)).unwrap())
         });
     }
     group.finish();
@@ -167,7 +166,7 @@ fn bench_single_lookup(c: &mut Criterion) {
     group.bench_function("clone_schedule", |b| {
         b.iter(|| black_box(&schedule).clone())
     });
-    let named_years = Schedule::from_str("0 0 0 29 2 * 2024-2096/4").unwrap();
+    let named_years = Dialect::quartz().parse("0 0 0 29 2 * 2024-2096/4").unwrap();
     group.bench_function("clone_schedule_with_named_years", |b| {
         b.iter(|| black_box(&named_years).clone())
     });
