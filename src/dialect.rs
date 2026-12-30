@@ -14,36 +14,51 @@ pub enum Presence {
     Required,
 }
 
+/// How the days of the week are numbered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WeekdayNumbering {
+    /// Sunday is 0 and Saturday is 6, and 7 is also Sunday, as in a crontab.
+    /// `1-5` is Monday to Friday.
+    SundayIsZero,
+    /// Sunday is 1 and Saturday is 7, as in Quartz. `2-6` is Monday to
+    /// Friday.
+    SundayIsOne,
+}
+
 /// The conventions a cron expression is read with.
 ///
 /// Cron implementations agree on the core of the syntax but differ in the
-/// details, such as whether an expression starts with a seconds field. A
-/// `Dialect` states those conventions, and [`Dialect::parse`] reads
-/// expressions with them.
+/// details, such as whether an expression starts with a seconds field and
+/// how the days of the week are numbered. A `Dialect` states those
+/// conventions, and [`Dialect::parse`] reads expressions with them.
 ///
-/// [`Dialect::default`] is the dialect that [`Schedule`]'s [`FromStr`] and
-/// [`TryFrom`] implementations use. [`Dialect::builder`] starts from the same
-/// conventions and changes the ones given.
+/// [`Dialect::default`] reads expressions as a crontab does: five fields
+/// (minutes, hours, day of month, month and day of week), with Sunday as 0
+/// or 7. [`Schedule`]'s [`FromStr`] and [`TryFrom`] implementations use it.
+/// [`Dialect::quartz`] reads expressions with a seconds field and an
+/// optional year, with Sunday as 1. [`Dialect::builder`] starts from the
+/// default conventions and changes the ones given.
 ///
 /// ```
-/// use cron::{Dialect, Presence};
+/// use cron::{Dialect, Presence, Schedule};
 /// use jiff::civil::date;
 /// use jiff::tz::TimeZone;
+/// use std::str::FromStr;
 ///
-/// // Five fields, as in a crontab: minutes, hours, day of month, month and
-/// // day of week.
-/// let dialect = Dialect::builder()
-///     .seconds(Presence::Forbidden)
-///     .years(Presence::Forbidden)
-///     .build();
-/// let schedule = dialect.parse("30 9 * * Mon-Fri").unwrap();
-///
-/// // Friday 2024-03-01, 10:00 UTC. The next fire time is on Monday.
+/// // Friday 2024-03-01, 10:00 UTC.
 /// let start = date(2024, 3, 1).at(10, 0, 0, 0).to_zoned_datetime(TimeZone::UTC).unwrap();
+///
+/// // 09:30 on Monday to Friday, as in a crontab.
+/// let schedule = Schedule::from_str("30 9 * * 1-5").unwrap();
 /// let next = schedule.after(&start).next().unwrap();
 /// assert_eq!(next.datetime(), date(2024, 3, 4).at(9, 30, 0, 0));
 ///
-/// assert!(dialect.parse("0 30 9 * * Mon-Fri").is_err());
+/// // The same schedule with a seconds field, in an otherwise default dialect.
+/// let with_seconds = Dialect::builder().seconds(Presence::Required).build();
+/// let schedule = with_seconds.parse("15 30 9 * * 1-5").unwrap();
+/// let next = schedule.after(&start).next().unwrap();
+/// assert_eq!(next.datetime(), date(2024, 3, 4).at(9, 30, 15, 0));
 /// ```
 ///
 /// Every field other than seconds and years always appears. When an
@@ -55,20 +70,26 @@ pub enum Presence {
 /// of each matching minute. When it has no year field, they fire in every
 /// year.
 ///
-/// The `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly` shortcuts are
-/// accepted in every dialect.
+/// Every dialect accepts `?` in the day-of-month and day-of-week fields,
+/// meaning any day, and the shortcuts `@yearly` (or `@annually`), `@monthly`,
+/// `@weekly`, `@daily` (or `@midnight`) and `@hourly`. `@reboot` is rejected,
+/// since it names no times.
 ///
 /// [`FromStr`]: std::str::FromStr
 #[derive(Clone, Debug, PartialEq, Eq, Hash, bon::Builder)]
 pub struct Dialect {
     /// Whether expressions start with a seconds field. Defaults to
-    /// [`Presence::Required`].
-    #[builder(default = Presence::Required)]
+    /// [`Presence::Forbidden`].
+    #[builder(default = Presence::Forbidden)]
     seconds: Presence,
     /// Whether expressions end with a year field. Defaults to
-    /// [`Presence::Optional`].
-    #[builder(default = Presence::Optional)]
+    /// [`Presence::Forbidden`].
+    #[builder(default = Presence::Forbidden)]
     years: Presence,
+    /// How the days of the week are numbered. Defaults to
+    /// [`WeekdayNumbering::SundayIsZero`].
+    #[builder(default = WeekdayNumbering::SundayIsZero)]
+    weekday_numbering: WeekdayNumbering,
 }
 
 impl Default for Dialect {
@@ -78,6 +99,23 @@ impl Default for Dialect {
 }
 
 impl Dialect {
+    /// Quartz's conventions: a seconds field, an optional year field, and
+    /// Sunday as 1.
+    ///
+    /// This dialect reads the same expressions, with the same meaning, as
+    /// `Schedule::from_str` did in versions 0.18 and earlier.
+    pub fn quartz() -> Dialect {
+        Dialect::builder()
+            .seconds(Presence::Required)
+            .years(Presence::Optional)
+            .weekday_numbering(WeekdayNumbering::SundayIsOne)
+            .build()
+    }
+
+    pub(crate) fn weekday_numbering(&self) -> WeekdayNumbering {
+        self.weekday_numbering
+    }
+
     /// Parses `expression` with this dialect's conventions.
     pub fn parse(&self, expression: &str) -> Result<Schedule, Error> {
         let fields = parsing::parse(self, expression)?;
@@ -90,11 +128,19 @@ impl Dialect {
         let required = self.required_count();
         let optional = self.optional_count();
         if count < required || count > required + optional {
-            return Err(ErrorKind::Expression(format!(
+            let mut message = format!(
                 "expected {} fields, found {count}",
                 expected_counts(required, required + optional)
-            ))
-            .into());
+            );
+            // One or two extra fields may be a seconds field, and a year.
+            let extra = count.saturating_sub(required + optional);
+            if self.seconds == Presence::Forbidden && (1..=2).contains(&extra) {
+                message.push_str(
+                    "; to read a seconds field, as in Quartz, use `Dialect::quartz()` \
+                     or `Dialect::builder().seconds(..)`",
+                );
+            }
+            return Err(ErrorKind::Expression(message).into());
         }
         // Optional fields fill in order: seconds first, then years.
         let mut extra = count - required;
@@ -226,8 +272,24 @@ mod tests {
                 .to_string()
         };
         assert_eq!(
+            error_for(Forbidden, Forbidden, 4),
+            "expected 5 fields, found 4"
+        );
+        // Without a seconds field, one or two extra fields suggest a dialect
+        // that reads them.
+        let hint = "; to read a seconds field, as in Quartz, use `Dialect::quartz()` \
+                    or `Dialect::builder().seconds(..)`";
+        assert_eq!(
             error_for(Forbidden, Forbidden, 6),
-            "expected 5 fields, found 6"
+            format!("expected 5 fields, found 6{hint}")
+        );
+        assert_eq!(
+            error_for(Forbidden, Optional, 8),
+            format!("expected 5 or 6 fields, found 8{hint}")
+        );
+        assert_eq!(
+            error_for(Forbidden, Forbidden, 8),
+            "expected 5 fields, found 8"
         );
         assert_eq!(
             error_for(Required, Optional, 5),
@@ -241,6 +303,11 @@ mod tests {
 
     #[test]
     fn default_matches_the_builder_defaults() {
-        assert_eq!(Dialect::default(), dialect(Required, Optional));
+        let crontab_conventions = Dialect::builder()
+            .seconds(Forbidden)
+            .years(Forbidden)
+            .weekday_numbering(WeekdayNumbering::SundayIsZero)
+            .build();
+        assert_eq!(Dialect::default(), crontab_conventions);
     }
 }

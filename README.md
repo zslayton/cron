@@ -8,8 +8,8 @@ use jiff::tz::TimeZone;
 use std::str::FromStr;
 
 fn main() {
-  //               sec  min   hour   day of month   month   day of week   year
-  let expression = "0   30   9,12,15     1,15       May-Aug  Mon,Wed,Fri  2018/2";
+  //               min   hour   day of month   month   day of week
+  let expression = "30   9,12,15     1,15       May-Aug       *";
   let schedule = Schedule::from_str(expression).unwrap();
   let start = date(2018, 1, 1).to_zoned_datetime(TimeZone::UTC).unwrap();
   println!("Fire times after {start}:");
@@ -20,16 +20,16 @@ fn main() {
 
 /*
 Fire times after 2018-01-01T00:00:00+00:00[UTC]:
+-> 2018-05-01T09:30:00+00:00[UTC]
+-> 2018-05-01T12:30:00+00:00[UTC]
+-> 2018-05-01T15:30:00+00:00[UTC]
+-> 2018-05-15T09:30:00+00:00[UTC]
+-> 2018-05-15T12:30:00+00:00[UTC]
+-> 2018-05-15T15:30:00+00:00[UTC]
 -> 2018-06-01T09:30:00+00:00[UTC]
 -> 2018-06-01T12:30:00+00:00[UTC]
 -> 2018-06-01T15:30:00+00:00[UTC]
 -> 2018-06-15T09:30:00+00:00[UTC]
--> 2018-06-15T12:30:00+00:00[UTC]
--> 2018-06-15T15:30:00+00:00[UTC]
--> 2018-08-01T09:30:00+00:00[UTC]
--> 2018-08-01T12:30:00+00:00[UTC]
--> 2018-08-01T15:30:00+00:00[UTC]
--> 2018-08-15T09:30:00+00:00[UTC]
 */
 ```
 
@@ -49,27 +49,36 @@ let in_range: Vec<_> = schedule.fire_times(start..end).collect();
 let latest_first: Vec<_> = schedule.fire_times(..=t).rev().take(3).collect();
 ```
 
-A schedule is evaluated in the time zone of the starting time: `0 30 9 * * *`
+A schedule is evaluated in the time zone of the starting time: `30 9 * * *`
 fires at 09:30 local time there. When clocks go forward, fire times in the
 skipped period do not occur. When clocks go back, fire times in the repeated
 period occur once in each pass.
 
-Schedules fire from 1970 to the year 3000, and the year field of an
-expression, as in `0 0 12 1 1 * 2030-2040`, can name any year in that range.
+Schedules fire from 1970 to the year 3000, and in dialects with a year field,
+such as Quartz's `0 0 12 1 1 ? 2030-2040`, an expression can name any year in
+that range.
 
-## Field layouts
+## Syntax and dialects
 
-By default, an expression starts with a seconds field and may end with a year
-field. A `Dialect` reads other layouts, such as the five fields of a crontab:
+Expressions are read as in a crontab: five fields (minutes, hours, day of
+month, month and day of week), with Sunday as 0 or 7, names such as `Mon` and
+`Aug`, ranges, lists and steps. `?` means any day in the day fields, and the
+shortcuts `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`,
+`@midnight` and `@hourly` are accepted.
+
+A `Dialect` reads other conventions. `Dialect::quartz()` reads Quartz
+expressions, which start with a seconds field, may end with a year field, and
+number Sunday as 1. It reads expressions as versions 0.18 and earlier did by
+default:
 
 ```rust
 use cron::{Dialect, Presence};
 
-let crontab_layout = Dialect::builder()
-    .seconds(Presence::Forbidden)
-    .years(Presence::Forbidden)
-    .build();
-let schedule = crontab_layout.parse("30 9 * * Mon-Fri").unwrap();
+let schedule = Dialect::quartz().parse("0 30 9 ? * 2-6").unwrap(); // Monday to Friday
+
+// A crontab expression with a seconds field.
+let with_seconds = Dialect::builder().seconds(Presence::Required).build();
+let schedule = with_seconds.parse("15 30 9 * * 1-5").unwrap();
 ```
 
 ## Using cron with chrono

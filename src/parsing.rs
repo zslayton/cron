@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
-use crate::dialect::Dialect;
+use crate::dialect::{Dialect, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
@@ -50,6 +50,13 @@ impl FromStr for Schedule {
 
 /// Reads `expression` with the conventions of `dialect`.
 pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleFields, Error> {
+    if expression.trim() == "@reboot" {
+        return Err(ErrorKind::Expression(
+            "@reboot runs a command at startup and names no times, so it is not a schedule"
+                .to_string(),
+        )
+        .into());
+    }
     if expression.trim_start().starts_with('@') {
         return shorthand
             .parse(expression)
@@ -77,7 +84,12 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     let hours = Hours::from_field(next())?;
     let days_of_month = DaysOfMonth::from_field(next())?;
     let months = Months::from_field(next())?;
-    let days_of_week = DaysOfWeek::from_field(next())?;
+    let days_of_week = match dialect.weekday_numbering() {
+        WeekdayNumbering::SundayIsZero => {
+            DaysOfWeekSundayZero::from_field(next())?.into_days_of_week()
+        }
+        WeekdayNumbering::SundayIsOne => DaysOfWeek::from_field(next())?,
+    };
     let years = if layout.years {
         Years::from_field(next())?
     } else {
@@ -194,7 +206,7 @@ fn field(i: &mut &str) -> winnow::Result<Field> {
 }
 
 fn shorthand_yearly(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    "@yearly".parse_next(i)?;
+    alt(("@yearly", "@annually")).parse_next(i)?;
     let fields = ScheduleFields::new(
         Seconds::from_ordinal(0),
         Minutes::from_ordinal(0),
@@ -236,7 +248,7 @@ fn shorthand_weekly(i: &mut &str) -> winnow::Result<ScheduleFields> {
 }
 
 fn shorthand_daily(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    "@daily".parse_next(i)?;
+    alt(("@daily", "@midnight")).parse_next(i)?;
     let fields = ScheduleFields::new(
         Seconds::from_ordinal(0),
         Minutes::from_ordinal(0),
@@ -278,8 +290,9 @@ fn shorthand(i: &mut &str) -> winnow::Result<ScheduleFields> {
 mod test {
     use super::*;
 
-    fn parse_default(expression: &str) -> Result<ScheduleFields, Error> {
-        parse(&Dialect::default(), expression)
+    /// Most of these tests use expressions with a seconds field.
+    fn parse_quartz(expression: &str) -> Result<ScheduleFields, Error> {
+        parse(&Dialect::quartz(), expression)
     }
 
     #[test]
@@ -338,7 +351,7 @@ mod test {
             "0 0 0 ?/2 * ?",
             "0 0 0 ? * ? *",
         ] {
-            assert!(parse_default(valid).is_ok(), "{valid}");
+            assert!(parse_quartz(valid).is_ok(), "{valid}");
         }
         for invalid in [
             "? 0 0 * * *",
@@ -348,7 +361,7 @@ mod test {
             "0 0 0 * * * ?",
             "?/2 0 0 * * *",
         ] {
-            assert!(parse_default(invalid).is_err(), "{invalid}");
+            assert!(parse_quartz(invalid).is_err(), "{invalid}");
         }
     }
 
@@ -429,171 +442,171 @@ mod test {
     #[test]
     fn test_nom_valid_schedule() {
         let expression = "* * * * * *";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_schedule() {
         let expression = "* * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_seconds_list() {
         let expression = "0,20,40 * * * * *";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_seconds_range() {
         let expression = "0-40 * * * * *";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_seconds_mix() {
         let expression = "0-5,58 * * * * *";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_seconds_range() {
         let expression = "0-65 * * * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_seconds_list() {
         let expression = "103,12 * * * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_seconds_mix() {
         let expression = "0-5,102 * * * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_week_list() {
         let expression = "* * * * * MON,WED,FRI";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_days_of_week_list() {
         let expression = "* * * * * MON,TURTLE";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_week_range() {
         let expression = "* * * * * MON-FRI";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_days_of_week_range() {
         let expression = "* * * * * BEAR-OWL";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_period_with_range_specifier() {
         let expression = "10-12/10-12 * * * * ?";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_valid_days_of_month_any() {
         let expression = "* * * ? * *";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_week_any() {
         let expression = "* * * * * ?";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_month_any_days_of_week_specific() {
         let expression = "* * * ? * Mon,Thu";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_days_of_week_any_days_of_month_specific() {
         let expression = "* * * 1,2 * ?";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_valid_dom_and_dow_any() {
         let expression = "* * * ? * ?";
-        parse_default(expression).unwrap();
+        parse_quartz(expression).unwrap();
     }
 
     #[test]
     fn test_nom_invalid_other_fields_any() {
         let expression = "? * * * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
 
         let expression = "* ? * * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
 
         let expression = "* * ? * * *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
 
         let expression = "* * * * ? *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_nom_invalid_trailing_characters() {
         let expression = "* * * * * *foo *";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
 
         let expression = "* * * * * * * foo";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     /// Issue #86
     #[test]
     fn shorthand_must_match_whole_input() {
         let expression = "@dailyBla";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
         let expression = " @dailyBla ";
-        assert!(parse_default(expression).is_err());
+        assert!(parse_quartz(expression).is_err());
     }
 
     #[test]
     fn test_try_from_cow_str_owned() {
-        let expression = Cow::Owned(String::from("* * * ? * ?"));
+        let expression = Cow::Owned(String::from("* * ? * ?"));
         Schedule::try_from(expression).unwrap();
     }
 
     #[test]
     fn test_try_from_cow_str_borrowed() {
-        let expression = Cow::Borrowed("* * * ? * ?");
+        let expression = Cow::Borrowed("* * ? * ?");
         Schedule::try_from(expression).unwrap();
     }
 
     #[test]
     fn test_try_from_string() {
-        let expression = String::from("* * * ? * ?");
+        let expression = String::from("* * ? * ?");
         Schedule::try_from(expression).unwrap();
     }
 
     #[test]
     fn test_try_from_str() {
-        let expression = "* * * ? * ?";
+        let expression = "* * ? * ?";
         Schedule::try_from(expression).unwrap();
     }
 
     #[test]
     fn test_from_str() {
-        let expression = "* * * ? * ?";
+        let expression = "* * ? * ?";
         Schedule::from_str(expression).unwrap();
     }
 
@@ -610,7 +623,7 @@ mod test {
             "1,2,3/60 * * * * *",
             "0 0 0 1 1 ? 2020-2040/3001",
         ] {
-            assert!(parse_default(invalid_expression).is_err());
+            assert!(parse_quartz(invalid_expression).is_err());
         }
 
         for valid_expression in [
@@ -623,7 +636,7 @@ mod test {
             "1,2,3/5 * * * * *",
             "0 0 0 1 1 ? 2020-2040/10",
         ] {
-            assert!(parse_default(valid_expression).is_ok());
+            assert!(parse_quartz(valid_expression).is_ok());
         }
     }
 }

@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased
+
+### The default syntax is now crontab's
+
+`Schedule::from_str`, `TryFrom` and `Deserialize` now read expressions as a
+crontab does, instead of as Quartz does. Crontab syntax is far more widely
+used, and it is what Linux, macOS, the BSDs, Kubernetes and GitHub Actions
+accept.
+
+| | 0.18 default (Quartz) | 0.19 default (crontab) |
+|---|---|---|
+| Fields | seconds, minutes, hours, day of month, month, day of week, optional year | minutes, hours, day of month, month, day of week |
+| Days of the week | 1 to 7, Sunday is 1 | 0 to 7, Sunday is 0 or 7 |
+| `1-5` in the day-of-week field | Sunday to Thursday | Monday to Friday |
+| Day names such as `Mon-Fri` | unchanged | unchanged |
+| `@annually`, `@midnight` | rejected | same as `@yearly`, `@daily` |
+
+An expression with six or seven fields is now rejected with an error that
+names `Dialect::quartz()`, so no 0.18 expression is silently read with a
+different meaning. To keep the 0.18 behavior, parse with `Dialect::quartz()`:
+
+```rust
+let schedule = Dialect::quartz().parse("0 30 9 ? * 2-6")?;
+```
+
+### Added
+
+- `Dialect`, which states the conventions an expression is read with, built
+  with `Dialect::builder()`: whether expressions have a seconds field and a
+  year field (`Presence::Forbidden`, `Optional` or `Required`) and how the
+  days of the week are numbered (`WeekdayNumbering`). `Dialect::quartz()`
+  reads expressions as 0.18 did by default ([#173]).
+- `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
+
+### Changed
+
+- Error messages for invalid field values are plain sentences, and an
+  expression with the wrong number of fields gets an error naming the counts
+  allowed ([#173]).
+- `@reboot` gets an error explaining that it names no times.
+
+[#173]: https://github.com/zslayton/cron/pull/173
+
 ## 0.18.0
 
 This release moves the crate from chrono to [jiff](https://docs.rs/jiff),
