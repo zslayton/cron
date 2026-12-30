@@ -25,8 +25,9 @@ impl From<Schedule> for String {
 
 /// A parsed cron expression.
 ///
-/// A `Schedule` is cheap to clone: the fields are a few bitsets stored
-/// inline, and the source expression is shared.
+/// A `Schedule` is cheap to clone.
+// Cloning copies the fields, a few bitsets stored inline, and shares the
+// source expression through an `Arc`.
 #[derive(Clone, Debug, Eq)]
 pub struct Schedule {
     source: Arc<str>,
@@ -49,7 +50,7 @@ impl Schedule {
 
     /// Returns an iterator over the fire times strictly after `after`, in
     /// chronological order and in the time zone of `after`. `after` can be a
-    /// [`ZonedDateTime`] or a reference to one. The iterator owns a copy of
+    /// [`ZonedDateTime`] or a reference to one. The iterator does not borrow
     /// the schedule.
     ///
     /// For only the next fire time, call [`next`](Iterator::next) on it:
@@ -64,7 +65,7 @@ impl Schedule {
 
     /// Returns an iterator over the fire times strictly before `before`,
     /// latest first, in the time zone of `before`. `before` can be a
-    /// [`ZonedDateTime`] or a reference to one. The iterator owns a copy of
+    /// [`ZonedDateTime`] or a reference to one. The iterator does not borrow
     /// the schedule.
     ///
     /// For only the most recent fire time, call [`next`](Iterator::next) on
@@ -94,7 +95,7 @@ impl Schedule {
     /// Fire times are given in the time zone of the start of the range, or
     /// of its end if it has no start, or in UTC if it has neither.
     ///
-    /// The iterator owns a copy of the schedule.
+    /// The iterator does not borrow the schedule.
     ///
     /// ```
     /// use cron::Schedule;

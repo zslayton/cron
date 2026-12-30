@@ -201,7 +201,7 @@ impl Iterator for ScheduleIterator {
 impl FusedIterator for ScheduleIterator {}
 
 /// A point in time that a search can start from: a [`ZonedDateTime`], owned
-/// or borrowed. A borrowed one is cloned, which is cheap.
+/// or borrowed.
 ///
 /// [`Schedule::after`] and [`Schedule::before`] accept either, so callers
 /// that keep using their date and time can pass a reference:
