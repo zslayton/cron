@@ -32,7 +32,8 @@ pub enum WeekdayNumbering {
 #[non_exhaustive]
 pub enum DayMatching {
     /// A day must match both fields: `0 0 13 * 5` fires only on Friday the
-    /// 13th. Versions 0.18 and earlier read expressions this way.
+    /// 13th. Spring's `CronExpression`, Cronos and fcron read expressions
+    /// this way by default, as did versions 0.18 and earlier of this crate.
     Both,
     /// A day matching either field matches when both fields restrict the
     /// days, as in a crontab: `0 0 13 * 5` fires on every 13th and every

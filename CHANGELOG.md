@@ -65,8 +65,9 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   in every crontab: `0 0 13 * 5` fires on every 13th and every Friday. As in
   cronie, a field that starts with `*` or `?` doesn't restrict the days,
   even with a step, so `0 0 */2 * 1` fires only on Mondays that fall on odd
-  days. `DayMatching::Both`, the rule of 0.18 and of `Dialect::quartz()`,
-  requires both fields to match ([#141]).
+  days. `DayMatching::Both` requires both fields to match, as Spring,
+  Cronos and fcron do by default; it is the rule of 0.18 and of
+  `Dialect::quartz()` ([#141]).
 - In crontab numbering, a day-of-week range that ends with 0 ends with
   Sunday, so `5-0` and `fri-sun` run from Friday to Sunday, as in cronie.
 - `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
