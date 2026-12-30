@@ -4,18 +4,11 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::ops::RangeBounds;
 use std::sync::Arc;
 
-#[cfg(feature = "serde")]
-use core::fmt;
-#[cfg(feature = "serde")]
-use serde::{
-    de::{self, Visitor},
-    Deserialize, Serialize, Serializer,
-};
-
 use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 use crate::ordinal::*;
 use crate::search::Direction;
 use crate::time_unit::*;
+use crate::weekday_set::WeekdaySet;
 
 impl From<Schedule> for String {
     fn from(schedule: Schedule) -> String {
@@ -163,9 +156,11 @@ impl Schedule {
         &self.fields.days_of_month
     }
 
-    /// Returns a [TimeUnitSpec] describing the days of the week included in this [Schedule].
-    pub fn days_of_week(&self) -> &impl TimeUnitSpec {
-        &self.fields.days_of_week
+    /// The days of the week this schedule fires on, as [`Weekday`] values.
+    ///
+    /// [`Weekday`]: jiff::civil::Weekday
+    pub fn days_of_week(&self) -> WeekdaySet {
+        WeekdaySet::new(&self.fields.days_of_week)
     }
 
     /// Returns a [TimeUnitSpec] describing the hours of the day included in this [Schedule].
@@ -235,56 +230,6 @@ impl ScheduleFields {
             minutes,
             seconds,
         }
-    }
-}
-
-#[cfg(feature = "serde")]
-struct ScheduleVisitor;
-
-#[cfg(feature = "serde")]
-impl Visitor<'_> for ScheduleVisitor {
-    type Value = Schedule;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a valid cron expression")
-    }
-
-    // `Deserializer`s that buffer the input may provide an owned `String`.
-    fn visit_string<E>(self, v: String) -> Result<Self::Value, E>
-    where
-        E: de::Error,
-    {
-        Schedule::try_from(v).map_err(de::Error::custom)
-    }
-
-    // Other `Deserializer`s provide a `&str`.
-    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
-    where
-        E: de::Error,
-    {
-        Schedule::try_from(v).map_err(de::Error::custom)
-    }
-}
-
-#[cfg(feature = "serde")]
-impl Serialize for Schedule {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(self.source())
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for Schedule {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        // Either form works: the schedule copies its source into shared
-        // storage in both cases.
-        deserializer.deserialize_string(ScheduleVisitor)
     }
 }
 

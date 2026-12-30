@@ -33,9 +33,17 @@ let schedule = Dialect::quartz().parse("0 30 9 ? * 2-6")?;
   days of the week are numbered (`WeekdayNumbering`). `Dialect::quartz()`
   reads expressions as 0.18 did by default ([#173]).
 - `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
+- With the `serde` feature, the `cron::serde` module:
+  `#[serde(with = "cron::serde::quartz")]` reads a field with
+  `Dialect::quartz()`, and `Dialect` implements `DeserializeSeed` for any
+  other dialect.
 
 ### Changed
 
+- `Schedule::days_of_week()` returns a `WeekdaySet` of `jiff::civil::Weekday`
+  values instead of day numbers, so it means the same thing in every
+  dialect. It offers `includes`, `iter` (Sunday to Saturday, from either
+  end), `count` and `is_all`.
 - Error messages for invalid field values are plain sentences, and an
   expression with the wrong number of fields gets an error naming the counts
   allowed ([#173]).

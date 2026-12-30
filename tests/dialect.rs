@@ -192,3 +192,18 @@ fn field_count_errors_name_the_allowed_counts() {
         "expected 5, 6 or 7 fields, found 8"
     );
 }
+
+#[test]
+fn days_of_week_are_the_same_weekdays_in_every_numbering() {
+    use jiff::civil::Weekday::*;
+    let crontab = Schedule::from_str("0 12 * * 1-5").unwrap();
+    let quartz = Dialect::quartz().parse("0 0 12 * * 2-6").unwrap();
+    assert_eq!(crontab.days_of_week(), quartz.days_of_week());
+    assert!(crontab
+        .days_of_week()
+        .iter()
+        .eq([Monday, Tuesday, Wednesday, Thursday, Friday]));
+
+    let sundays = Schedule::from_str("0 12 * * 0,7").unwrap();
+    assert!(sundays.days_of_week().iter().eq([Sunday]));
+}
