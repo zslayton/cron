@@ -231,3 +231,30 @@ fn a_step_of_zero_is_an_error_not_a_panic() {
         );
     }
 }
+
+#[test]
+fn fields_must_be_separated_by_whitespace() {
+    for expression in [
+        "*****",
+        "0 12 * *1",
+        "*/5* * * *",
+        "0 0 1-5* *",
+        "0 9 1,15* 2",
+    ] {
+        let error = Schedule::from_str(expression)
+            .expect_err(expression)
+            .to_string();
+        assert!(
+            error.contains("expected whitespace between fields"),
+            "{expression:?}: {error}"
+        );
+    }
+    // A field that is unfinished, rather than run into the next one, isn't
+    // described as missing whitespace.
+    for expression in ["0 12 * * 1-", "0 12 * * 1,", "0 12 */ * *"] {
+        let error = Schedule::from_str(expression)
+            .expect_err(expression)
+            .to_string();
+        assert!(!error.contains("whitespace"), "{expression:?}: {error}");
+    }
+}

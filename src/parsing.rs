@@ -1,5 +1,6 @@
 use winnow::ascii::{alpha1, digit1, multispace0};
-use winnow::combinator::{alt, delimited, eof, repeat_till, separated, separated_pair};
+use winnow::combinator::{alt, delimited, eof, fail, repeat_till, separated, separated_pair};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use std::borrow::Cow;
@@ -70,7 +71,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     }
     // Checking for the end before each field spares a failed attempt to read
     // one more field after the last.
-    let (fields, _): (Vec<Field>, _) = repeat_till(1.., field, eof)
+    let (fields, _): (Vec<Field>, _) = repeat_till(1.., separate_field, eof)
         .parse(expression)
         .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
     let layout = dialect.layout(fields.len())?;
@@ -304,6 +305,26 @@ fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
 fn field(i: &mut &str) -> winnow::Result<Field> {
     let specifiers = root_specifier_list.parse_next(i)?;
     Ok(Field { specifiers })
+}
+
+/// A field that is followed by whitespace or ends the expression. Without this,
+/// `0 12 * *1` would be read as `0 12 * * 1`.
+fn separate_field(i: &mut &str) -> winnow::Result<Field> {
+    let (field, text) = field.with_taken().parse_next(i)?;
+    if i.is_empty() || text.ends_with(|c: char| c.is_ascii_whitespace()) {
+        return Ok(field);
+    }
+    // Text that could start another field means the two run together.
+    // Anything else, such as the `-` of an unfinished range, is a mistake
+    // in this field, which the generic error describes better.
+    if i.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '*' || c == '?') {
+        fail.context(StrContext::Expected(StrContextValue::Description(
+            "whitespace between fields",
+        )))
+        .parse_next(i)
+    } else {
+        fail.parse_next(i)
+    }
 }
 
 fn shorthand_yearly(i: &mut &str) -> winnow::Result<ScheduleFields> {
