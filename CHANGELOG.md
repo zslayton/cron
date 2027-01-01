@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fields that run together, as in `0 12 * *1`, are an error. It was read as
+  `0 12 * * 1`.
+
 ## 0.19.0
 
 This release reads crontab syntax by default and adds `Dialect`, which reads
