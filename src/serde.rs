@@ -127,6 +127,7 @@ impl Visitor<'_> for ExpressionVisitor<'_> {
 mod tests {
     use super::*;
     use ::serde::{Deserialize, Serialize};
+    use std::str::FromStr;
 
     #[derive(Debug, Serialize, Deserialize)]
     struct DefaultJob {
@@ -137,6 +138,34 @@ mod tests {
     struct QuartzJob {
         #[serde(with = "crate::serde::quartz")]
         schedule: Schedule,
+    }
+
+    #[test]
+    fn schedules_serialize_as_their_expression() {
+        let schedule = Schedule::from_str("*/5 * * * *").unwrap();
+        serde_test::assert_tokens(&schedule, &[serde_test::Token::String("*/5 * * * *")]);
+    }
+
+    #[test]
+    fn errors_point_at_the_first_character_that_is_not_valid_syntax() {
+        // The caret is under the `!`.
+        let expression = "definitively an invalid value for a cron schedule!";
+        let caret = " ".repeat(expression.len() - 1) + "^";
+        serde_test::assert_de_tokens_error::<Schedule>(
+            &[serde_test::Token::String(expression)],
+            &format!("{expression}\n{caret}\n"),
+        );
+    }
+
+    #[test]
+    fn schedules_round_trip_through_a_binary_format() {
+        for expression in ["@hourly", "0 0 1-31/10 * ?"] {
+            let schedule = Schedule::from_str(expression).unwrap();
+            let bytes = postcard::to_stdvec(&schedule).unwrap();
+            let read_back: Schedule = postcard::from_bytes(&bytes).unwrap();
+            assert!(read_back.timeunitspec_eq(&schedule), "{expression}");
+            assert_eq!(read_back.source(), expression);
+        }
     }
 
     #[test]

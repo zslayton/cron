@@ -1,8 +1,8 @@
 //! Golden-file test for the schedule search.
 //!
 //! Each case below names a cron expression, a time zone and a start instant.
-//! Expressions have a seconds field and Quartz's day numbering, read
-//! leniently, unless a case says it uses the default dialect.
+//! Expressions use the default syntax, with an optional seconds field first
+//! and an optional year field last (see `default_with_seconds`).
 //! The test computes the fire times strictly after that start ("next", from
 //! `Schedule::after`) and strictly before it ("prev", from `Schedule::before`),
 //! and compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
@@ -24,21 +24,20 @@
 //! which tz database version is installed, cases use past dates, or future
 //! dates only in zones whose rules have been stable for decades.
 
-use cron::{DayMatching, Dialect, Presence, WeekdayNumbering};
+use cron::{DayMatching, Dialect, Presence};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
-/// leniently, so `?` is optional, as in versions 0.18 and earlier. These
-/// tests are about schedules, not about Quartz's syntax rules.
-fn lenient_quartz() -> Dialect {
+/// The default syntax, with an optional seconds field first and an optional
+/// year field last: five fields are read as in a crontab, six start with
+/// seconds, and seven also end with a year. Sunday is 0 or 7.
+fn default_with_seconds(day_matching: DayMatching) -> Dialect {
     Dialect::builder()
-        .seconds(Presence::Required)
+        .seconds(Presence::Optional)
         .years(Presence::Optional)
-        .weekday_numbering(WeekdayNumbering::SundayIsOne)
-        .day_matching(DayMatching::Both)
+        .day_matching(day_matching)
         .build()
 }
 
@@ -56,9 +55,9 @@ struct Case {
     start: &'static str,
     /// Fire times to record in each direction.
     count: usize,
-    /// Whether the expression is read with `Dialect::default()` (crontab
-    /// syntax) instead of `lenient_quartz()`.
-    default_dialect: bool,
+    /// How the day-of-month and day-of-week fields combine when both
+    /// restrict the days. Most cases use the default, `Either`.
+    day_matching: DayMatching,
 }
 
 const fn case(
@@ -73,25 +72,7 @@ const fn case(
         zone,
         start,
         count: DEFAULT_COUNT,
-        default_dialect: false,
-    }
-}
-
-/// A case whose expression is read with `Dialect::default()`.
-const fn crontab_case(
-    name: &'static str,
-    expression: &'static str,
-    zone: &'static str,
-    start: &'static str,
-    count: usize,
-) -> Case {
-    Case {
-        name,
-        expression,
-        zone,
-        start,
-        count,
-        default_dialect: true,
+        day_matching: DayMatching::Either,
     }
 }
 
@@ -108,19 +89,39 @@ const fn case_n(
         zone,
         start,
         count,
-        default_dialect: false,
+        day_matching: DayMatching::Either,
+    }
+}
+
+/// A case whose days must match both day fields.
+const fn both_days_case(
+    name: &'static str,
+    expression: &'static str,
+    zone: &'static str,
+    start: &'static str,
+    count: usize,
+) -> Case {
+    Case {
+        name,
+        expression,
+        zone,
+        start,
+        count,
+        day_matching: DayMatching::Both,
     }
 }
 
 const CASES: &[Case] = &[
     // ---- Basic field handling (UTC, so no offset changes) ----
 
-    // The example from the README: lists, ranges, names and a year step together.
-    case(
-        "readme_example",
+    // Lists, ranges, names and a year step together, on days that match
+    // both day fields.
+    both_days_case(
+        "lists_ranges_names_and_year_step",
         "0 30 9,12,15 1,15 May-Aug Mon,Wed,Fri 2018/2",
         "UTC",
         "2018-01-01T00:00:00Z",
+        DEFAULT_COUNT,
     ),
     // Every second: the smallest step, carrying across minute, hour and day.
     case(
@@ -193,18 +194,10 @@ const CASES: &[Case] = &[
         "UTC",
         "2021-01-01T00:00:00Z",
     ),
-    // Day of month and day of week are combined with AND (Friday the 13th).
-    // Some cron dialects combine them with OR instead; this is the default.
+    // Numeric day of week follows crontab: 0 is Sunday.
     case(
-        "day_of_month_and_day_of_week_are_anded",
-        "0 0 0 13 * Fri",
-        "UTC",
-        "2021-01-01T00:00:00Z",
-    ),
-    // Numeric day of week follows Quartz: 1 is Sunday (see #113).
-    case(
-        "day_of_week_1_is_sunday",
-        "0 0 12 * * 1",
+        "day_of_week_0_is_sunday",
+        "0 0 12 * * 0",
         "UTC",
         "2021-06-15T00:00:00Z",
     ),
@@ -215,7 +208,7 @@ const CASES: &[Case] = &[
         "UTC",
         "2021-06-18T18:00:00Z",
     ),
-    // `?` in the day-of-week field means "no constraint", as in Quartz.
+    // `?` in the day-of-week field means any day, as in Quartz.
     case(
         "question_mark_day_of_week",
         "0 0 9 1 * ?",
@@ -483,10 +476,10 @@ const CASES: &[Case] = &[
     ),
     // ---- Combining the day-of-month and day-of-week fields ----
 
-    // With both day fields restricted, the default dialect fires on a day
-    // that matches either: every 13th and every Friday. January 2023 has
-    // Fridays on the 6th, 13th, 20th and 27th, and the 13th is one of them.
-    crontab_case(
+    // With both day fields restricted, a day that matches either fires:
+    // every 13th and every Friday. January 2023 has Fridays on the 6th,
+    // 13th, 20th and 27th, and the 13th is one of them.
+    case_n(
         "either_day_field_matches",
         "0 12 13 * 5",
         "UTC",
@@ -494,17 +487,17 @@ const CASES: &[Case] = &[
         8,
     ),
     // The same days read with the rule that both must match: only Friday
-    // the 13th (Friday is 6 when Sunday is 1).
-    case_n(
+    // the 13th.
+    both_days_case(
         "both_day_fields_must_match",
-        "0 0 12 13 * 6",
+        "0 12 13 * 5",
         "UTC",
         "2023-01-01T00:00:00Z",
         4,
     ),
     // A day field that starts with `*` doesn't restrict the days, even with
     // a step, so both fields must match: Mondays that fall on odd days.
-    crontab_case(
+    case_n(
         "star_step_day_field_needs_both",
         "0 12 */2 * 1",
         "UTC",
@@ -513,7 +506,7 @@ const CASES: &[Case] = &[
     ),
     // The same odd days written as a range do restrict the days, so either
     // field can match: every odd day, and every Monday.
-    crontab_case(
+    case_n(
         "range_step_day_field_allows_either",
         "0 12 1-31/2 * 1",
         "UTC",
@@ -523,7 +516,7 @@ const CASES: &[Case] = &[
     // Either rule across a clock-forward gap in New York: 02:30 on the 13th
     // or on Sundays. Sunday 2023-03-12 02:30 does not exist and is skipped;
     // Monday the 13th still fires.
-    crontab_case(
+    case_n(
         "either_day_field_across_gap",
         "30 2 13 * 0",
         "America/New_York",
@@ -569,12 +562,7 @@ fn render() -> String {
     .unwrap();
     for case in CASES {
         let tz = TimeZone::get(case.zone).unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let dialect = if case.default_dialect {
-            Dialect::default()
-        } else {
-            lenient_quartz()
-        };
-        let schedule = dialect
+        let schedule = default_with_seconds(case.day_matching)
             .parse(case.expression)
             .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
         let start = case
@@ -596,8 +584,8 @@ fn render() -> String {
 
         writeln!(out).unwrap();
         writeln!(out, "== {}", case.name).unwrap();
-        if case.default_dialect {
-            writeln!(out, "dialect: default").unwrap();
+        if case.day_matching == DayMatching::Both {
+            writeln!(out, "day matching: both").unwrap();
         }
         writeln!(out, "expression: {}", case.expression).unwrap();
         writeln!(out, "zone: {}", case.zone).unwrap();

@@ -2,7 +2,8 @@
 #   UPDATE_GOLDEN=1 cargo test --test golden
 # Review any diff: a change here is a change in behavior.
 
-== readme_example
+== lists_ranges_names_and_year_step
+day matching: both
 expression: 0 30 9,12,15 1,15 May-Aug Mon,Wed,Fri 2018/2
 zone: UTC
 start: 2018-01-01T00:00:00+00:00
@@ -164,25 +165,8 @@ start: 2021-01-01T00:00:00+00:00
 next: none
 prev: none
 
-== day_of_month_and_day_of_week_are_anded
-expression: 0 0 0 13 * Fri
-zone: UTC
-start: 2021-01-01T00:00:00+00:00
-next: 2021-08-13T00:00:00+00:00
-next: 2022-05-13T00:00:00+00:00
-next: 2023-01-13T00:00:00+00:00
-next: 2023-10-13T00:00:00+00:00
-next: 2024-09-13T00:00:00+00:00
-next: 2024-12-13T00:00:00+00:00
-prev: 2020-11-13T00:00:00+00:00
-prev: 2020-03-13T00:00:00+00:00
-prev: 2019-12-13T00:00:00+00:00
-prev: 2019-09-13T00:00:00+00:00
-prev: 2018-07-13T00:00:00+00:00
-prev: 2018-04-13T00:00:00+00:00
-
-== day_of_week_1_is_sunday
-expression: 0 0 12 * * 1
+== day_of_week_0_is_sunday
+expression: 0 0 12 * * 0
 zone: UTC
 start: 2021-06-15T00:00:00+00:00
 next: 2021-06-20T12:00:00+00:00
@@ -822,7 +806,6 @@ prev: 2087-10-25T21:00:00+02:00
 prev: 2087-10-25T20:00:00+02:00
 
 == either_day_field_matches
-dialect: default
 expression: 0 12 13 * 5
 zone: UTC
 start: 2023-01-01T00:00:00+00:00
@@ -844,7 +827,8 @@ prev: 2022-11-25T12:00:00+00:00
 prev: 2022-11-18T12:00:00+00:00
 
 == both_day_fields_must_match
-expression: 0 0 12 13 * 6
+day matching: both
+expression: 0 12 13 * 5
 zone: UTC
 start: 2023-01-01T00:00:00+00:00
 next: 2023-01-13T12:00:00+00:00
@@ -857,7 +841,6 @@ prev: 2020-11-13T12:00:00+00:00
 prev: 2020-03-13T12:00:00+00:00
 
 == star_step_day_field_needs_both
-dialect: default
 expression: 0 12 */2 * 1
 zone: UTC
 start: 2023-01-01T00:00:00+00:00
@@ -875,7 +858,6 @@ prev: 2022-10-31T12:00:00+00:00
 prev: 2022-10-17T12:00:00+00:00
 
 == range_step_day_field_allows_either
-dialect: default
 expression: 0 12 1-31/2 * 1
 zone: UTC
 start: 2023-01-01T00:00:00+00:00
@@ -901,7 +883,6 @@ prev: 2022-12-17T12:00:00+00:00
 prev: 2022-12-15T12:00:00+00:00
 
 == either_day_field_across_gap
-dialect: default
 expression: 30 2 13 * 0
 zone: America/New_York
 start: 2023-03-04T00:00:00-05:00

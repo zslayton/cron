@@ -196,17 +196,15 @@ impl Dialect {
         }
     }
 
-    /// Not [`Dialect::quartz`]: Quartz's fields and day numbering, read
-    /// leniently, so `?` is optional, as in versions 0.18 and earlier. For
-    /// tests about schedules rather than about Quartz's syntax rules. Only
-    /// tests can use it.
+    /// The default syntax, with an optional seconds field first and an
+    /// optional year field last: five fields are read as in a crontab, six
+    /// start with seconds, and seven also end with a year. Only tests can
+    /// use it.
     #[cfg(test)]
-    pub(crate) fn lenient_quartz() -> Dialect {
+    pub(crate) fn default_with_seconds() -> Dialect {
         Dialect::builder()
-            .seconds(Presence::Required)
+            .seconds(Presence::Optional)
             .years(Presence::Optional)
-            .weekday_numbering(WeekdayNumbering::SundayIsOne)
-            .day_matching(DayMatching::Both)
             .build()
     }
 
