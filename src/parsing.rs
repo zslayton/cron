@@ -1,5 +1,6 @@
 use winnow::ascii::{alpha1, digit1, multispace0};
 use winnow::combinator::{alt, delimited, eof, fail, repeat_till, separated, separated_pair};
+use winnow::error::{StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use std::borrow::Cow;
@@ -310,10 +311,20 @@ fn field(i: &mut &str) -> winnow::Result<Field> {
 /// `0 12 * *1` would be read as `0 12 * * 1`.
 fn separate_field(i: &mut &str) -> winnow::Result<Field> {
     let (field, text) = field.with_taken().parse_next(i)?;
-    if !i.is_empty() && !text.ends_with(|c: char| c.is_ascii_whitespace()) {
-        return fail.parse_next(i);
+    if i.is_empty() || text.ends_with(|c: char| c.is_ascii_whitespace()) {
+        return Ok(field);
     }
-    Ok(field)
+    // Text that could start another field means the two run together.
+    // Anything else, such as the `-` of an unfinished range, is a mistake
+    // in this field, which the generic error describes better.
+    if i.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '*' || c == '?') {
+        fail.context(StrContext::Expected(StrContextValue::Description(
+            "whitespace between fields",
+        )))
+        .parse_next(i)
+    } else {
+        fail.parse_next(i)
+    }
 }
 
 fn shorthand_yearly(i: &mut &str) -> winnow::Result<ScheduleFields> {
