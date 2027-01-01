@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
+
+This release reads crontab syntax by default and adds `Dialect`, which reads
+expressions with other conventions, including Quartz's. It is a breaking
+release: expressions written for 0.18 need `Dialect::quartz()` or a dialect
+built to match, as described below.
 
 ### The default syntax is now crontab's
 
 `Schedule::from_str`, `TryFrom` and `Deserialize` now read expressions as a
-crontab does, instead of as Quartz does. Crontab syntax is far more widely
+crontab does, instead of as Quartz does ([#174]). Crontab syntax is far more widely
 used, and it is what Linux, macOS, the BSDs, Kubernetes and GitHub Actions
 accept.
 
@@ -58,7 +63,7 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   implementations don't accept: for a crontab, `?`, names longer than three
   letters, and a step after a single value such as `5/10`; for Quartz, a
   missing or extra `?` in the day fields, names longer than three letters,
-  and shortcuts.
+  and shortcuts ([#176]).
 - `DayMatching`, a builder option for how the day-of-month and day-of-week
   fields combine. With `DayMatching::Either`, the default for crontab syntax,
   a day matching either field fires when both fields restrict the days, as
@@ -69,28 +74,33 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   Cronos and fcron do by default; it is the rule of 0.18 and of
   `Dialect::quartz()` ([#141]).
 - In crontab numbering, a day-of-week range that ends with 0 ends with
-  Sunday, so `5-0` and `fri-sun` run from Friday to Sunday, as in cronie.
-- `@annually` and `@midnight`, synonyms for `@yearly` and `@daily`.
+  Sunday, so `5-0` and `fri-sun` run from Friday to Sunday, as in cronie
+  ([#176]).
+- `@annually` and `@midnight`, synonyms for `@yearly` and `@daily` ([#174]).
 - With the `serde` feature, the `cron::serde` module:
   `#[serde(with = "cron::serde::quartz")]` reads a field with
   `Dialect::quartz()`, and `Dialect` implements `DeserializeSeed` for any
-  other dialect.
+  other dialect ([#175]).
 
 ### Changed
 
 - `Schedule::days_of_week()` returns a `WeekdaySet` of `jiff::civil::Weekday`
   values instead of day numbers, so it means the same thing in every
   dialect. It offers `includes`, `iter` (Sunday to Saturday, from either
-  end), `count` and `is_all`.
+  end), `count` and `is_all` ([#175]).
 - Error messages for invalid field values are plain sentences, and an
   expression with the wrong number of fields gets an error naming the counts
   allowed ([#173]).
-- `@reboot` gets an error explaining that it names no times.
+- `@reboot` gets an error explaining that it names no times ([#174]).
 - Two schedules read from the same expression are no longer equal if their
-  dialects make it name different times.
+  dialects make it name different times ([#179]).
 
 [#141]: https://github.com/zslayton/cron/issues/141
 [#173]: https://github.com/zslayton/cron/pull/173
+[#174]: https://github.com/zslayton/cron/pull/174
+[#175]: https://github.com/zslayton/cron/pull/175
+[#176]: https://github.com/zslayton/cron/pull/176
+[#179]: https://github.com/zslayton/cron/pull/179
 
 ## 0.18.0
 
