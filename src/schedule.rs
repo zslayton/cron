@@ -204,9 +204,11 @@ impl Display for Schedule {
     }
 }
 
+/// Schedules are equal if they were read from the same expression and name the
+/// same times. One expression can name different times in different dialects.
 impl PartialEq for Schedule {
     fn eq(&self, other: &Schedule) -> bool {
-        self.source == other.source
+        self.source == other.source && self.fields == other.fields
     }
 }
 
@@ -268,6 +270,7 @@ mod test {
     use serde_test::{assert_tokens, Token};
 
     use super::*;
+    use crate::dialect::WeekdayNumbering;
     use crate::Dialect;
 
     /// A date and time in UTC.
@@ -581,6 +584,19 @@ mod test {
         assert_ne!(schedule_1, schedule_2);
         assert!(schedule_1.timeunitspec_eq(&schedule_2));
         assert!(schedule_3.timeunitspec_eq(&schedule_4));
+    }
+
+    #[test]
+    fn test_same_expression_in_two_dialects_is_not_equal() {
+        // Day of week 2 is Tuesday in a crontab and Monday in Quartz.
+        let crontab = Dialect::default().parse("0 12 * * 2").unwrap();
+        let sunday_one = Dialect::builder()
+            .weekday_numbering(WeekdayNumbering::SundayIsOne)
+            .build()
+            .parse("0 12 * * 2")
+            .unwrap();
+        assert_ne!(crontab, sunday_one);
+        assert_eq!(crontab, Dialect::crontab().parse("0 12 * * 2").unwrap());
     }
 
     #[test]
