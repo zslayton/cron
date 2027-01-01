@@ -6,9 +6,12 @@
 //!
 //! Fire times are [`jiff::ZonedDateTime`] values. A schedule is evaluated in
 //! the time zone of the starting time: `30 9 * * *` fires at 09:30 local
-//! time there, whatever its offset from UTC that day. When clocks go forward,
-//! fire times in the skipped period do not occur. When clocks go back, fire
-//! times in the repeated period occur once in each pass.
+//! time there, whatever its offset from UTC that day. Around clock changes,
+//! the default follows cronie: a schedule for a fixed time of day fires when
+//! clocks go forward over its time, and only the first time when they go
+//! back over it. Other schedules, such as `*/15 * * * *`, fire at every
+//! instant their fields allow. [`SkippedTimes`], [`RepeatedTimes`] and
+//! [`ClockChangeScope`] describe the choices.
 //!
 //! Schedules fire from 1970 to the year 3000, and in dialects with a year
 //! field, an expression can name any year in that range.
@@ -63,7 +66,9 @@ mod specifier;
 mod time_unit;
 mod weekday_set;
 
-pub use crate::dialect::{DayMatching, Dialect, Presence, WeekdayNumbering};
+pub use crate::dialect::{
+    ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, SkippedTimes, WeekdayNumbering,
+};
 pub use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 pub use crate::schedule::Schedule;
 pub use crate::time_unit::TimeUnitSpec;

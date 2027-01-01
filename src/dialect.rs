@@ -43,6 +43,54 @@ pub enum DayMatching {
     Either,
 }
 
+/// What happens to a fire time whose local time doesn't exist, because
+/// clocks went forward over it, as at the start of daylight saving time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SkippedTimes {
+    /// The fire time doesn't happen: on a day when clocks go forward from
+    /// 02:00 to 03:00, a schedule for 02:30 doesn't fire. Quartz behaves
+    /// this way.
+    Skip,
+    /// The fire time happens when the clocks go forward, at the end of the
+    /// skipped period: a schedule for 02:30 fires at 03:00. Fire times
+    /// skipped in the same period fire once, together. cronie behaves this
+    /// way.
+    RunAfterGap,
+}
+
+/// What happens to a fire time whose local time occurs more than once,
+/// because clocks went back over it, as at the end of daylight saving
+/// time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RepeatedTimes {
+    /// The fire time happens each time its local time does: on a day when
+    /// clocks go back from 02:00 to 01:00, a schedule for 01:30 fires twice,
+    /// an hour apart.
+    EachPass,
+    /// The fire time happens only the first time its local time does.
+    /// cronie behaves this way.
+    FirstPass,
+    /// The fire time happens only the last time its local time does. Quartz
+    /// behaves this way.
+    LastPass,
+}
+
+/// Which schedules [`SkippedTimes`] and [`RepeatedTimes`] apply to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ClockChangeScope {
+    /// Every schedule.
+    AllSchedules,
+    /// Only schedules for fixed times of day, whose seconds, minute and hour
+    /// fields don't start with `*`, such as `30 2 * * *`, `0 9-17 * * *` and
+    /// `@daily`. Other schedules, such as `*/15 * * * *` and `@hourly`, fire
+    /// at every instant their fields allow: not at all in a skipped period,
+    /// and each time a repeated period occurs. cronie behaves this way.
+    FixedTimes,
+}
+
 /// The conventions a cron expression is read with.
 ///
 /// Cron implementations agree on the core of the syntax but differ in the
@@ -115,10 +163,38 @@ pub struct Dialect {
     /// restrict the days. Defaults to [`DayMatching::Either`].
     #[builder(default = DayMatching::Either)]
     day_matching: DayMatching,
+    /// What happens to a fire time whose local time is skipped when clocks
+    /// go forward. Defaults to [`SkippedTimes::RunAfterGap`].
+    #[builder(default = SkippedTimes::RunAfterGap)]
+    skipped_times: SkippedTimes,
+    /// What happens to a fire time whose local time repeats when clocks go
+    /// back. Defaults to [`RepeatedTimes::FirstPass`].
+    #[builder(default = RepeatedTimes::FirstPass)]
+    repeated_times: RepeatedTimes,
+    /// Which schedules `skipped_times` and `repeated_times` apply to.
+    /// Defaults to [`ClockChangeScope::FixedTimes`].
+    #[builder(default = ClockChangeScope::FixedTimes)]
+    clock_change_scope: ClockChangeScope,
     // Presets that match an implementation exactly also reject syntax that
     // implementation doesn't accept. Built dialects are always lenient.
     #[builder(skip = Strictness::Lenient)]
     strictness: Strictness,
+}
+
+/// How one schedule handles clock changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ClockChanges {
+    pub(crate) skipped: SkippedTimes,
+    pub(crate) repeated: RepeatedTimes,
+}
+
+impl ClockChanges {
+    /// Fire at every instant the fields allow: never in a skipped period,
+    /// and each time a repeated period occurs.
+    pub(crate) const EVERY_INSTANT: ClockChanges = ClockChanges {
+        skipped: SkippedTimes::Skip,
+        repeated: RepeatedTimes::EachPass,
+    };
 }
 
 /// Which implementation's syntax a dialect follows exactly, if any.
@@ -150,6 +226,12 @@ impl Dialect {
     /// [`DayMatching::Either`]). It accepts the shortcuts
     /// `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`
     /// and `@hourly`.
+    ///
+    /// When clocks change, schedules for fixed times of day behave as in
+    /// cronie: a fire time the clocks skip over happens when they go
+    /// forward, and a fire time whose local time repeats happens only the
+    /// first time. Other schedules fire at every instant their fields allow
+    /// (see [`ClockChangeScope::FixedTimes`]).
     pub fn crontab() -> Dialect {
         Dialect {
             strictness: Strictness::Crontab,
@@ -166,19 +248,29 @@ impl Dialect {
     /// accepts no shortcuts such as `@daily`. Quartz's `L`, `W` and `#` are
     /// not supported yet.
     ///
+    /// When clocks change, schedules behave as in Quartz: a fire time the
+    /// clocks skip over doesn't happen, and a fire time whose local time
+    /// repeats happens only the last time ([`SkippedTimes::Skip`] and
+    /// [`RepeatedTimes::LastPass`]).
+    ///
     /// Versions 0.18 and earlier read the same layout and numbering by
     /// default, but did not require `?`, accepted full names and shortcuts,
-    /// and required a day to match both day fields. A dialect built as below
-    /// reads those expressions exactly as they did:
+    /// required a day to match both day fields, and fired each time a local
+    /// time repeated. A dialect built as below reads those expressions
+    /// exactly as they did:
     ///
     /// ```
-    /// use cron::{DayMatching, Dialect, Presence, WeekdayNumbering};
+    /// use cron::{
+    ///     DayMatching, Dialect, Presence, RepeatedTimes, SkippedTimes, WeekdayNumbering,
+    /// };
     ///
     /// let like_0_18 = Dialect::builder()
     ///     .seconds(Presence::Required)
     ///     .years(Presence::Optional)
     ///     .weekday_numbering(WeekdayNumbering::SundayIsOne)
     ///     .day_matching(DayMatching::Both)
+    ///     .skipped_times(SkippedTimes::Skip)
+    ///     .repeated_times(RepeatedTimes::EachPass)
     ///     .build();
     /// assert!(like_0_18.parse("0 0 12 * * *").is_ok());
     /// assert!(Dialect::quartz().parse("0 0 12 * * *").is_err());
@@ -192,6 +284,9 @@ impl Dialect {
                 .years(Presence::Optional)
                 .weekday_numbering(WeekdayNumbering::SundayIsOne)
                 .day_matching(DayMatching::Both)
+                .skipped_times(SkippedTimes::Skip)
+                .repeated_times(RepeatedTimes::LastPass)
+                .clock_change_scope(ClockChangeScope::AllSchedules)
                 .build()
         }
     }
@@ -214,6 +309,19 @@ impl Dialect {
 
     pub(crate) fn day_matching(&self) -> DayMatching {
         self.day_matching
+    }
+
+    /// How a schedule handles clock changes, given whether it is for fixed
+    /// times of day.
+    pub(crate) fn clock_changes(&self, fixed_times: bool) -> ClockChanges {
+        if fixed_times || self.clock_change_scope == ClockChangeScope::AllSchedules {
+            ClockChanges {
+                skipped: self.skipped_times,
+                repeated: self.repeated_times,
+            }
+        } else {
+            ClockChanges::EVERY_INSTANT
+        }
     }
 
     pub(crate) fn strictness(&self) -> Strictness {
