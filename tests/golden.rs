@@ -10,7 +10,9 @@
 //!
 //! The fixture records the exact results, including how daylight-saving gaps
 //! and repeated hours are handled, so any change to the search, intended or
-//! not, shows up as a diff of the fixture. The fixture is plain text and does
+//! not, shows up as a diff of the fixture. A fire time at a clock change ends
+//! with a comment saying which pass through a repeated local time it is in,
+//! or that clocks went forward at that instant. The fixture is plain text and does
 //! not depend on a date-time library, so the same file applies whichever
 //! library the crate is built on.
 //!
@@ -26,8 +28,8 @@
 //! dates only in zones whose rules have been stable for decades.
 
 use cron::{ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, SkippedTimes};
-use jiff::tz::TimeZone;
-use jiff::{Timestamp, ZonedDateTime};
+use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -664,6 +666,45 @@ fn rfc3339(t: &ZonedDateTime) -> String {
     )
 }
 
+/// A note on a fire time at a clock change, or `None` for any other time:
+/// the pass through a repeated local time that it's in, or the jump it
+/// follows when clocks went forward at that instant, which is where skipped
+/// fire times can move.
+fn clock_change_note(t: &ZonedDateTime) -> Option<String> {
+    let time_zone = t.time_zone();
+    if let AmbiguousOffset::Fold { before, .. } =
+        time_zone.to_ambiguous_timestamp(t.datetime()).offset()
+    {
+        let pass = if t.offset() == before {
+            "first"
+        } else {
+            "second"
+        };
+        return Some(format!("repeated local time, {pass} pass"));
+    }
+    let just_before = t
+        .timestamp()
+        .checked_sub(SignedDuration::from_nanos(1))
+        .ok()?;
+    let offset_before = time_zone.to_offset(just_before);
+    if offset_before >= t.offset() {
+        return None;
+    }
+    // The clock read `from` just before this instant, and jumped to `to`.
+    let from = offset_before.to_datetime(t.timestamp());
+    let to = t.datetime();
+    let format = if from.date() == to.date() {
+        "%H:%M"
+    } else {
+        "%Y-%m-%d %H:%M"
+    };
+    Some(format!(
+        "clocks went forward from {} to {}",
+        from.strftime(format),
+        to.strftime(format)
+    ))
+}
+
 /// Formats every case's results in the fixture's text format.
 fn render() -> String {
     let mut out = String::new();
@@ -714,7 +755,11 @@ fn render() -> String {
                 writeln!(out, "{label}: none").unwrap();
             }
             for t in times {
-                writeln!(out, "{label}: {}", rfc3339(&t)).unwrap();
+                match clock_change_note(&t) {
+                    Some(note) => writeln!(out, "{label}: {}  # {note}", rfc3339(&t)),
+                    None => writeln!(out, "{label}: {}", rfc3339(&t)),
+                }
+                .unwrap();
             }
         }
     }

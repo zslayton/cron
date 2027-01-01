@@ -400,7 +400,7 @@ expression: 0 0 * * * *
 zone: Europe/Paris
 start: 2021-03-28T00:30:00+01:00
 next: 2021-03-28T01:00:00+01:00
-next: 2021-03-28T03:00:00+02:00
+next: 2021-03-28T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
 next: 2021-03-28T04:00:00+02:00
 next: 2021-03-28T05:00:00+02:00
 next: 2021-03-28T06:00:00+02:00
@@ -417,7 +417,7 @@ expression: 0 30 2 * * *
 zone: Europe/Paris
 start: 2021-03-26T12:00:00+01:00
 next: 2021-03-27T02:30:00+01:00
-next: 2021-03-28T03:00:00+02:00
+next: 2021-03-28T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
 next: 2021-03-29T02:30:00+02:00
 next: 2021-03-30T02:30:00+02:00
 next: 2021-03-31T02:30:00+02:00
@@ -435,7 +435,7 @@ zone: Australia/Lord_Howe
 start: 2022-10-02T01:35:00+10:30
 next: 2022-10-02T01:40:00+10:30
 next: 2022-10-02T01:50:00+10:30
-next: 2022-10-02T02:30:00+11:00
+next: 2022-10-02T02:30:00+11:00  # clocks went forward from 02:00 to 02:30
 next: 2022-10-02T02:40:00+11:00
 next: 2022-10-02T02:50:00+11:00
 next: 2022-10-02T03:00:00+11:00
@@ -459,7 +459,7 @@ expression: 0 0 0 * * *
 zone: America/Sao_Paulo
 start: 2018-11-02T12:00:00-03:00
 next: 2018-11-03T00:00:00-03:00
-next: 2018-11-04T01:00:00-02:00
+next: 2018-11-04T01:00:00-02:00  # clocks went forward from 00:00 to 01:00
 next: 2018-11-05T00:00:00-02:00
 next: 2018-11-06T00:00:00-02:00
 next: 2018-11-07T00:00:00-02:00
@@ -477,7 +477,7 @@ zone: Pacific/Apia
 start: 2011-12-28T00:00:00-10:00
 next: 2011-12-28T12:00:00-10:00
 next: 2011-12-29T12:00:00-10:00
-next: 2011-12-31T00:00:00+14:00
+next: 2011-12-31T00:00:00+14:00  # clocks went forward from 2011-12-30 00:00 to 2011-12-31 00:00
 next: 2011-12-31T12:00:00+14:00
 next: 2012-01-01T12:00:00+14:00
 next: 2012-01-02T12:00:00+14:00
@@ -493,14 +493,14 @@ expression: 0 */15 * * * *
 zone: Europe/Paris
 start: 2021-10-31T01:40:00+02:00
 next: 2021-10-31T01:45:00+02:00
-next: 2021-10-31T02:00:00+02:00
-next: 2021-10-31T02:15:00+02:00
-next: 2021-10-31T02:30:00+02:00
-next: 2021-10-31T02:45:00+02:00
-next: 2021-10-31T02:00:00+01:00
-next: 2021-10-31T02:15:00+01:00
-next: 2021-10-31T02:30:00+01:00
-next: 2021-10-31T02:45:00+01:00
+next: 2021-10-31T02:00:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:15:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:30:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:45:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:00:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:15:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:30:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:45:00+01:00  # repeated local time, second pass
 next: 2021-10-31T03:00:00+01:00
 next: 2021-10-31T03:15:00+01:00
 next: 2021-10-31T03:30:00+01:00
@@ -522,7 +522,7 @@ expression: 0 30 2 * * *
 zone: Europe/Paris
 start: 2021-10-29T12:00:00+02:00
 next: 2021-10-30T02:30:00+02:00
-next: 2021-10-31T02:30:00+02:00
+next: 2021-10-31T02:30:00+02:00  # repeated local time, first pass
 next: 2021-11-01T02:30:00+01:00
 next: 2021-11-02T02:30:00+01:00
 next: 2021-11-03T02:30:00+01:00
@@ -538,15 +538,15 @@ prev: 2021-10-24T02:30:00+02:00
 expression: 0 */20 * * * *
 zone: Europe/Paris
 start: 2021-10-31T02:50:00+02:00
-next: 2021-10-31T02:00:00+01:00
-next: 2021-10-31T02:20:00+01:00
-next: 2021-10-31T02:40:00+01:00
+next: 2021-10-31T02:00:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:20:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:40:00+01:00  # repeated local time, second pass
 next: 2021-10-31T03:00:00+01:00
 next: 2021-10-31T03:20:00+01:00
 next: 2021-10-31T03:40:00+01:00
-prev: 2021-10-31T02:40:00+02:00
-prev: 2021-10-31T02:20:00+02:00
-prev: 2021-10-31T02:00:00+02:00
+prev: 2021-10-31T02:40:00+02:00  # repeated local time, first pass
+prev: 2021-10-31T02:20:00+02:00  # repeated local time, first pass
+prev: 2021-10-31T02:00:00+02:00  # repeated local time, first pass
 prev: 2021-10-31T01:40:00+02:00
 prev: 2021-10-31T01:20:00+02:00
 prev: 2021-10-31T01:00:00+02:00
@@ -555,16 +555,16 @@ prev: 2021-10-31T01:00:00+02:00
 expression: 0 */20 * * * *
 zone: Europe/Paris
 start: 2021-10-31T02:10:00+01:00
-next: 2021-10-31T02:20:00+01:00
-next: 2021-10-31T02:40:00+01:00
+next: 2021-10-31T02:20:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:40:00+01:00  # repeated local time, second pass
 next: 2021-10-31T03:00:00+01:00
 next: 2021-10-31T03:20:00+01:00
 next: 2021-10-31T03:40:00+01:00
 next: 2021-10-31T04:00:00+01:00
-prev: 2021-10-31T02:00:00+01:00
-prev: 2021-10-31T02:40:00+02:00
-prev: 2021-10-31T02:20:00+02:00
-prev: 2021-10-31T02:00:00+02:00
+prev: 2021-10-31T02:00:00+01:00  # repeated local time, second pass
+prev: 2021-10-31T02:40:00+02:00  # repeated local time, first pass
+prev: 2021-10-31T02:20:00+02:00  # repeated local time, first pass
+prev: 2021-10-31T02:00:00+02:00  # repeated local time, first pass
 prev: 2021-10-31T01:40:00+02:00
 prev: 2021-10-31T01:20:00+02:00
 
@@ -573,14 +573,14 @@ expression: 0 */15 * * * *
 zone: Africa/Ceuta
 start: 2019-10-27T01:30:00+02:00
 next: 2019-10-27T01:45:00+02:00
-next: 2019-10-27T02:00:00+02:00
-next: 2019-10-27T02:15:00+02:00
-next: 2019-10-27T02:30:00+02:00
-next: 2019-10-27T02:45:00+02:00
-next: 2019-10-27T02:00:00+01:00
-next: 2019-10-27T02:15:00+01:00
-next: 2019-10-27T02:30:00+01:00
-next: 2019-10-27T02:45:00+01:00
+next: 2019-10-27T02:00:00+02:00  # repeated local time, first pass
+next: 2019-10-27T02:15:00+02:00  # repeated local time, first pass
+next: 2019-10-27T02:30:00+02:00  # repeated local time, first pass
+next: 2019-10-27T02:45:00+02:00  # repeated local time, first pass
+next: 2019-10-27T02:00:00+01:00  # repeated local time, second pass
+next: 2019-10-27T02:15:00+01:00  # repeated local time, second pass
+next: 2019-10-27T02:30:00+01:00  # repeated local time, second pass
+next: 2019-10-27T02:45:00+01:00  # repeated local time, second pass
 next: 2019-10-27T03:00:00+01:00
 next: 2019-10-27T03:15:00+01:00
 next: 2019-10-27T03:30:00+01:00
@@ -601,7 +601,7 @@ prev: 2019-10-26T22:30:00+02:00
 expression: 0 30 1 * * *
 zone: America/New_York
 start: 2022-11-05T12:00:00-04:00
-next: 2022-11-06T01:30:00-04:00
+next: 2022-11-06T01:30:00-04:00  # repeated local time, first pass
 next: 2022-11-07T01:30:00-05:00
 next: 2022-11-08T01:30:00-05:00
 next: 2022-11-09T01:30:00-05:00
@@ -619,12 +619,12 @@ expression: 0 */10 * * * *
 zone: Australia/Lord_Howe
 start: 2022-04-03T01:15:00+11:00
 next: 2022-04-03T01:20:00+11:00
-next: 2022-04-03T01:30:00+11:00
-next: 2022-04-03T01:40:00+11:00
-next: 2022-04-03T01:50:00+11:00
-next: 2022-04-03T01:30:00+10:30
-next: 2022-04-03T01:40:00+10:30
-next: 2022-04-03T01:50:00+10:30
+next: 2022-04-03T01:30:00+11:00  # repeated local time, first pass
+next: 2022-04-03T01:40:00+11:00  # repeated local time, first pass
+next: 2022-04-03T01:50:00+11:00  # repeated local time, first pass
+next: 2022-04-03T01:30:00+10:30  # repeated local time, second pass
+next: 2022-04-03T01:40:00+10:30  # repeated local time, second pass
+next: 2022-04-03T01:50:00+10:30  # repeated local time, second pass
 next: 2022-04-03T02:00:00+10:30
 next: 2022-04-03T02:10:00+10:30
 next: 2022-04-03T02:20:00+10:30
@@ -643,14 +643,14 @@ prev: 2022-04-02T23:40:00+11:00
 expression: 0 0 * * * *
 zone: Antarctica/Troll
 start: 2022-10-30T02:30:00+02:00
-next: 2022-10-30T01:00:00+00:00
-next: 2022-10-30T02:00:00+00:00
+next: 2022-10-30T01:00:00+00:00  # repeated local time, second pass
+next: 2022-10-30T02:00:00+00:00  # repeated local time, second pass
 next: 2022-10-30T03:00:00+00:00
 next: 2022-10-30T04:00:00+00:00
 next: 2022-10-30T05:00:00+00:00
 next: 2022-10-30T06:00:00+00:00
-prev: 2022-10-30T02:00:00+02:00
-prev: 2022-10-30T01:00:00+02:00
+prev: 2022-10-30T02:00:00+02:00  # repeated local time, first pass
+prev: 2022-10-30T01:00:00+02:00  # repeated local time, first pass
 prev: 2022-10-30T00:00:00+02:00
 prev: 2022-10-29T23:00:00+02:00
 prev: 2022-10-29T22:00:00+02:00
@@ -661,10 +661,10 @@ expression: 0 0,30 * * * *
 zone: Australia/Sydney
 start: 2022-04-03T01:15:00+11:00
 next: 2022-04-03T01:30:00+11:00
-next: 2022-04-03T02:00:00+11:00
-next: 2022-04-03T02:30:00+11:00
-next: 2022-04-03T02:00:00+10:00
-next: 2022-04-03T02:30:00+10:00
+next: 2022-04-03T02:00:00+11:00  # repeated local time, first pass
+next: 2022-04-03T02:30:00+11:00  # repeated local time, first pass
+next: 2022-04-03T02:00:00+10:00  # repeated local time, second pass
+next: 2022-04-03T02:30:00+10:00  # repeated local time, second pass
 next: 2022-04-03T03:00:00+10:00
 next: 2022-04-03T03:30:00+10:00
 next: 2022-04-03T04:00:00+10:00
@@ -683,7 +683,7 @@ zone: America/Santiago
 start: 2019-04-05T12:00:00-03:00
 next: 2019-04-05T23:00:00-03:00
 next: 2019-04-06T00:00:00-03:00
-next: 2019-04-06T23:00:00-03:00
+next: 2019-04-06T23:00:00-03:00  # repeated local time, first pass
 next: 2019-04-07T00:00:00-04:00
 next: 2019-04-07T23:00:00-04:00
 next: 2019-04-08T00:00:00-04:00
@@ -700,7 +700,7 @@ zone: Europe/Paris
 start: 2021-03-14T00:00:00+01:00
 next: 2021-03-14T02:30:00+01:00
 next: 2021-03-21T02:30:00+01:00
-next: 2021-03-28T03:00:00+02:00
+next: 2021-03-28T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
 next: 2021-04-04T02:30:00+02:00
 next: 2021-04-11T02:30:00+02:00
 next: 2021-04-18T02:30:00+02:00
@@ -731,7 +731,7 @@ next: 2021-10-03T02:30:00+02:00
 next: 2021-10-10T02:30:00+02:00
 next: 2021-10-17T02:30:00+02:00
 next: 2021-10-24T02:30:00+02:00
-next: 2021-10-31T02:30:00+02:00
+next: 2021-10-31T02:30:00+02:00  # repeated local time, first pass
 prev: 2021-03-07T02:30:00+01:00
 prev: 2021-02-28T02:30:00+01:00
 prev: 2021-02-21T02:30:00+01:00
@@ -751,7 +751,7 @@ prev: 2020-11-22T02:30:00+01:00
 prev: 2020-11-15T02:30:00+01:00
 prev: 2020-11-08T02:30:00+01:00
 prev: 2020-11-01T02:30:00+01:00
-prev: 2020-10-25T02:30:00+02:00
+prev: 2020-10-25T02:30:00+02:00  # repeated local time, first pass
 prev: 2020-10-18T02:30:00+02:00
 prev: 2020-10-11T02:30:00+02:00
 prev: 2020-10-04T02:30:00+02:00
@@ -792,8 +792,8 @@ prev: 2022-03-01T00:00:00-05:00
 expression: 0 0 * * * *
 zone: Europe/Paris
 start: 2087-10-26T01:30:00+02:00
-next: 2087-10-26T02:00:00+02:00
-next: 2087-10-26T02:00:00+01:00
+next: 2087-10-26T02:00:00+02:00  # repeated local time, first pass
+next: 2087-10-26T02:00:00+01:00  # repeated local time, second pass
 next: 2087-10-26T03:00:00+01:00
 next: 2087-10-26T04:00:00+01:00
 next: 2087-10-26T05:00:00+01:00
@@ -833,7 +833,7 @@ next: 2021-03-29T02:30:00+02:00
 next: 2021-03-29T03:00:00+02:00
 next: 2021-03-29T03:30:00+02:00
 next: 2021-03-30T02:00:00+02:00
-prev: 2021-03-28T03:00:00+02:00
+prev: 2021-03-28T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
 prev: 2021-03-27T03:30:00+01:00
 prev: 2021-03-27T03:00:00+01:00
 prev: 2021-03-27T02:30:00+01:00
@@ -845,7 +845,7 @@ expression: 0 0 1-3 * * *
 zone: Europe/Paris
 start: 2021-10-30T12:00:00+02:00
 next: 2021-10-31T01:00:00+02:00
-next: 2021-10-31T02:00:00+02:00
+next: 2021-10-31T02:00:00+02:00  # repeated local time, first pass
 next: 2021-10-31T03:00:00+01:00
 next: 2021-11-01T01:00:00+01:00
 next: 2021-11-01T02:00:00+01:00
@@ -863,8 +863,8 @@ expression: 0 30 2 * * *
 zone: Europe/Paris
 start: 2021-10-29T12:00:00+02:00
 next: 2021-10-30T02:30:00+02:00
-next: 2021-10-31T02:30:00+02:00
-next: 2021-10-31T02:30:00+01:00
+next: 2021-10-31T02:30:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:30:00+01:00  # repeated local time, second pass
 next: 2021-11-01T02:30:00+01:00
 next: 2021-11-02T02:30:00+01:00
 next: 2021-11-03T02:30:00+01:00
@@ -881,7 +881,7 @@ expression: 0 30 2 * * *
 zone: Europe/Paris
 start: 2021-10-29T12:00:00+02:00
 next: 2021-10-30T02:30:00+02:00
-next: 2021-10-31T02:30:00+01:00
+next: 2021-10-31T02:30:00+01:00  # repeated local time, second pass
 next: 2021-11-01T02:30:00+01:00
 next: 2021-11-02T02:30:00+01:00
 next: 2021-11-03T02:30:00+01:00
@@ -914,12 +914,12 @@ prev: 2021-03-26T02:00:00+01:00
 expression: 0 */20 2 * * *
 zone: Europe/Paris
 start: 2021-10-30T12:00:00+02:00
-next: 2021-10-31T02:00:00+02:00
-next: 2021-10-31T02:20:00+02:00
-next: 2021-10-31T02:40:00+02:00
-next: 2021-10-31T02:00:00+01:00
-next: 2021-10-31T02:20:00+01:00
-next: 2021-10-31T02:40:00+01:00
+next: 2021-10-31T02:00:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:20:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:40:00+02:00  # repeated local time, first pass
+next: 2021-10-31T02:00:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:20:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:40:00+01:00  # repeated local time, second pass
 next: 2021-11-01T02:00:00+01:00
 next: 2021-11-01T02:20:00+01:00
 prev: 2021-10-30T02:40:00+02:00
@@ -954,10 +954,10 @@ expression: 0 */15 * * * *
 zone: Europe/Paris
 start: 2021-10-31T01:40:00+02:00
 next: 2021-10-31T01:45:00+02:00
-next: 2021-10-31T02:00:00+01:00
-next: 2021-10-31T02:15:00+01:00
-next: 2021-10-31T02:30:00+01:00
-next: 2021-10-31T02:45:00+01:00
+next: 2021-10-31T02:00:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:15:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:30:00+01:00  # repeated local time, second pass
+next: 2021-10-31T02:45:00+01:00  # repeated local time, second pass
 next: 2021-10-31T03:00:00+01:00
 next: 2021-10-31T03:15:00+01:00
 next: 2021-10-31T03:30:00+01:00
@@ -974,7 +974,7 @@ prev: 2021-10-30T23:45:00+02:00
 expression: 0 15 2 * * *
 zone: Australia/Lord_Howe
 start: 2022-10-01T12:00:00+10:30
-next: 2022-10-02T02:30:00+11:00
+next: 2022-10-02T02:30:00+11:00  # clocks went forward from 02:00 to 02:30
 next: 2022-10-03T02:15:00+11:00
 next: 2022-10-04T02:15:00+11:00
 next: 2022-10-05T02:15:00+11:00
@@ -1069,7 +1069,7 @@ expression: 30 2 13 * 0
 zone: America/New_York
 start: 2023-03-04T00:00:00-05:00
 next: 2023-03-05T02:30:00-05:00
-next: 2023-03-12T03:00:00-04:00
+next: 2023-03-12T03:00:00-04:00  # clocks went forward from 02:00 to 03:00
 next: 2023-03-13T02:30:00-04:00
 next: 2023-03-19T02:30:00-04:00
 prev: 2023-02-26T02:30:00-05:00
