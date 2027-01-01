@@ -204,9 +204,11 @@ impl Display for Schedule {
     }
 }
 
+/// Schedules are equal if they were read from the same expression and name the
+/// same times. One expression can name different times in different dialects.
 impl PartialEq for Schedule {
     fn eq(&self, other: &Schedule) -> bool {
-        self.source == other.source
+        self.source == other.source && self.fields == other.fields
     }
 }
 

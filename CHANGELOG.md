@@ -86,6 +86,8 @@ different meaning. There are two ways to keep reading 0.18 expressions:
   expression with the wrong number of fields gets an error naming the counts
   allowed ([#173]).
 - `@reboot` gets an error explaining that it names no times.
+- Two schedules read from the same expression are no longer equal if their
+  dialects make it name different times.
 
 [#141]: https://github.com/zslayton/cron/issues/141
 [#173]: https://github.com/zslayton/cron/pull/173

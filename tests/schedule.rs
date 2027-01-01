@@ -7,7 +7,7 @@
 mod common;
 
 use common::{default_with_seconds, schedule};
-use cron::{Schedule, TimeUnitSpec};
+use cron::{DayMatching, Dialect, Schedule, TimeUnitSpec, WeekdayNumbering};
 use std::ops::Bound::{Excluded, Included};
 
 #[test]
@@ -109,9 +109,9 @@ fn a_schedule_displays_as_its_expression() {
 }
 
 #[test]
-fn schedules_are_equal_when_their_expressions_are() {
-    // `==` compares the expressions as written; `timeunitspec_eq` compares
-    // the times they allow.
+fn schedules_are_equal_when_their_expressions_and_times_are() {
+    // `==` compares the expressions as written and the times they name;
+    // `timeunitspec_eq` compares only the times.
     let weekly = schedule("@weekly");
     let sundays_at_midnight = schedule("0 0 0 * * 0 *");
     assert_ne!(weekly, sundays_at_midnight);
@@ -121,6 +121,30 @@ fn schedules_are_equal_when_their_expressions_are() {
     let every_day = schedule("0 0 0 * * 0-6 *");
     assert!(every_day.timeunitspec_eq(&schedule("0 0 0 * * * *")));
     assert!(!every_day.timeunitspec_eq(&weekly));
+}
+
+#[test]
+fn one_expression_read_with_different_meanings_is_not_equal() {
+    // Day of week 2 is Tuesday in crontab numbering and Monday when Sunday
+    // is 1.
+    let tuesdays = Dialect::default().parse("0 12 * * 2").unwrap();
+    let mondays = Dialect::builder()
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build()
+        .parse("0 12 * * 2")
+        .unwrap();
+    assert_ne!(tuesdays, mondays);
+    // Dialects that read the expression the same way give equal schedules.
+    assert_eq!(tuesdays, Dialect::crontab().parse("0 12 * * 2").unwrap());
+
+    // Every 13th and every Friday, or only Friday the 13th.
+    let either = Dialect::default().parse("0 0 13 * 5").unwrap();
+    let both = Dialect::builder()
+        .day_matching(DayMatching::Both)
+        .build()
+        .parse("0 0 13 * 5")
+        .unwrap();
+    assert_ne!(either, both);
 }
 
 #[test]
