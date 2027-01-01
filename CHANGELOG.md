@@ -1,11 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
+
+This release follows cronie when clocks change, and reads whitespace in an
+expression as cron does: it separates fields and never appears inside one.
+Both change behavior. Expressions that relied on the old whitespace handling
+now fail to parse, rather than changing meaning, and the section below gives
+the builder settings that keep 0.19's handling of clock changes.
 
 ### Clock changes follow cronie by default
 
 Around daylight-saving changes, schedules read with `Dialect::default()` and
-`Dialect::crontab()` now behave as cronie does. A schedule for a fixed time of
+`Dialect::crontab()` now behave as cronie does ([#183]). A schedule for a fixed time of
 day, one whose seconds, minute and hour fields don't start with `*` (such as
 `30 2 * * *`, `0 9-17 * * *` or `@daily`), changes:
 
@@ -32,7 +38,7 @@ To keep the behavior of 0.19, build a dialect with
   what happens to fire times when clocks change: whether a skipped fire time
   is dropped or fires when the clocks go forward, which passes of a repeated
   time fire, and whether the rules apply to every schedule or only to fixed
-  times of day.
+  times of day ([#183]).
 
 ### Changed
 
@@ -41,17 +47,22 @@ To keep the behavior of 0.19, build a dialect with
   `1,15`. Such an expression was read as if the spaces weren't there, and is
   now always an error, never a different schedule. `Dialect::crontab()` and
   `Dialect::quartz()` accepted it too, though they follow implementations
-  that don't (#181).
+  that don't ([#181], [#184]).
 - `Schedule::includes` agrees with the fire times around clock changes: a
   pass that the rules leave out is not a fire time, and the end of a skipped
-  period is one when a skipped fire time moves there.
+  period is one when a skipped fire time moves there ([#183]).
 - `Schedule::timeunitspec_eq` is documented: it compares the times two
-  schedules fire at, which includes their rules for clock changes.
+  schedules fire at, which includes their rules for clock changes ([#183]).
 
 ### Fixed
 
 - Fields that run together, as in `0 12 * *1`, are an error. It was read as
-  `0 12 * * 1`.
+  `0 12 * * 1` ([#182]).
+
+[#181]: https://github.com/zslayton/cron/issues/181
+[#182]: https://github.com/zslayton/cron/pull/182
+[#183]: https://github.com/zslayton/cron/pull/183
+[#184]: https://github.com/zslayton/cron/pull/184
 
 ## 0.19.0
 

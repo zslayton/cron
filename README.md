@@ -34,7 +34,14 @@ Fire times after 2018-01-01T00:00:00+00:00[UTC]:
 ```
 
 To start from the current time, use `schedule.upcoming(time_zone)`, for
-example `schedule.upcoming(TimeZone::system())`.
+example `schedule.upcoming(TimeZone::system())`. To follow another zone's
+clock, start in that zone:
+
+```rust
+// Midnight in Jakarta, whatever the system's time zone.
+let jakarta = TimeZone::get("Asia/Jakarta")?;
+let next_midnight = Schedule::from_str("0 0 * * *")?.upcoming(jakarta).next();
+```
 
 Other ways to query a schedule:
 
