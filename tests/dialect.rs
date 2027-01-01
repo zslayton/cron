@@ -2,7 +2,7 @@
 
 use cron::{
     ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, Schedule, SkippedTimes,
-    WeekdayNumbering,
+    TimeUnitSpec, WeekdayNumbering,
 };
 use jiff::civil::date;
 use jiff::tz::TimeZone;
@@ -310,6 +310,35 @@ fn ranges_ending_with_sunday_as_0_wrap_around() {
 }
 
 #[test]
+fn ranges_can_join_a_number_and_a_name() {
+    use jiff::civil::Weekday::*;
+    // cronie reads each end of a range as a number or a name, so a crontab
+    // accepts `1-fri` and `jan-6`.
+    for dialect in [Dialect::default(), Dialect::crontab()] {
+        for expression in ["0 12 * * mon-fri", "0 12 * * 1-fri", "0 12 * * mon-5"] {
+            let days = dialect.parse(expression).unwrap().days_of_week();
+            assert!(
+                days.iter()
+                    .eq([Monday, Tuesday, Wednesday, Thursday, Friday]),
+                "{expression}"
+            );
+        }
+        for (expression, expected) in [
+            ("0 0 1 jan-6 *", vec![1, 2, 3, 4, 5, 6]),
+            ("0 0 1 1-jun *", vec![1, 2, 3, 4, 5, 6]),
+            ("0 0 1 jan-6/2 *", vec![1, 3, 5]),
+        ] {
+            let schedule = dialect.parse(expression).unwrap();
+            let months: Vec<u32> = schedule.months().iter().collect();
+            assert_eq!(months, expected, "{expression}");
+        }
+        let days = dialect.parse("0 12 * * 5-sun").unwrap().days_of_week();
+        assert!(days.iter().eq([Sunday, Friday, Saturday]));
+    }
+    assert!(Dialect::crontab().parse("0 12 * * 1-friday").is_err());
+}
+
+#[test]
 fn quartz_accepts_quartz_syntax() {
     for expression in [
         "0 0 12 * * ?",
@@ -348,6 +377,12 @@ fn quartz_rejects_what_quartz_rejects() {
         error(&quartz, "0 0 12 ? * MONDAY"),
         "Quartz accepts only three-letter names, such as 'mon' or 'jan'; found 'MONDAY'"
     );
+    assert_eq!(
+        error(&quartz, "0 0 12 ? * 2-FRI"),
+        "Quartz does not accept a range with a number at one end and a name at the other, \
+         as in '2-FRI'; use 'MON-FRI'"
+    );
+    assert!(quartz.parse("0 0 12 1 JAN-6 ?").is_err());
     assert!(quartz.parse("0 0 12 ? * 0").is_err());
     assert!(quartz.parse("0 12 * * ?").is_err());
 }

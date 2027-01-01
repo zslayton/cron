@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A range can have a number at one end and a name at the other, as in
+  `1-fri` or `jan-6`, as cronie reads it. Such ranges were rejected.
+  `Dialect::quartz()` still rejects them, as Quartz does.
+
 ## 0.20.0
 
 This release follows cronie when clocks change, and reads whitespace in an

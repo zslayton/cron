@@ -9,7 +9,24 @@ pub enum Specifier {
     Any,
     Point(Ordinal),
     Range(Ordinal, Ordinal),
-    NamedRange(String, String),
+    /// A range with a name at one end or both, as in `mon-fri` or `1-fri`.
+    NamedRange(RangeEnd, RangeEnd),
+}
+
+/// One end of a [`Specifier::NamedRange`]: a number or a name.
+#[derive(Debug, PartialEq)]
+pub enum RangeEnd {
+    Ordinal(Ordinal),
+    Name(String),
+}
+
+impl std::fmt::Display for RangeEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RangeEnd::Ordinal(ordinal) => write!(f, "{ordinal}"),
+            RangeEnd::Name(name) => f.write_str(name),
+        }
+    }
 }
 
 // Separating out a root specifier allows for a higher tiered specifier, allowing us to achieve
@@ -40,8 +57,26 @@ impl RootSpecifier {
             RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _) => specifier,
         };
         match specifier {
-            Specifier::NamedRange(start, end) => vec![start.as_str(), end.as_str()],
+            Specifier::NamedRange(start, end) => [start, end]
+                .into_iter()
+                .filter_map(|end| match end {
+                    RangeEnd::Name(name) => Some(name.as_str()),
+                    RangeEnd::Ordinal(_) => None,
+                })
+                .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Whether this specifier is a range with a number at one end and a
+    /// name at the other, as in `1-fri`.
+    pub fn mixes_numbers_and_names(&self) -> bool {
+        match self {
+            RootSpecifier::Specifier(Specifier::NamedRange(start, end))
+            | RootSpecifier::Period(Specifier::NamedRange(start, end), _) => {
+                matches!(start, RangeEnd::Ordinal(_)) || matches!(end, RangeEnd::Ordinal(_))
+            }
+            _ => false,
         }
     }
 

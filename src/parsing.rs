@@ -175,6 +175,15 @@ fn check_strict_syntax(
                 _ if root_specifier.has_any() && strictness == Strictness::Crontab => {
                     return error("a crontab does not accept '?'; use '*'".to_string());
                 }
+                _ if root_specifier.mixes_numbers_and_names()
+                    && strictness == Strictness::Quartz =>
+                {
+                    return error(
+                        "Quartz does not accept a range with a number at one end and a name \
+                         at the other, as in '2-FRI'; use 'MON-FRI'"
+                            .to_string(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -289,8 +298,17 @@ fn range(i: &mut &str) -> winnow::Result<Specifier> {
         .parse_next(i)
 }
 
+fn range_end(i: &mut &str) -> winnow::Result<RangeEnd> {
+    alt((ordinal.map(RangeEnd::Ordinal), name.map(RangeEnd::Name))).parse_next(i)
+}
+
+/// A range with a name at one end or both, such as `mon-fri` or `1-fri`.
+/// Two numbers are read by `range`.
 fn named_range(i: &mut &str) -> winnow::Result<Specifier> {
-    separated_pair(name, "-", name)
+    separated_pair(range_end, "-", range_end)
+        .verify(|(start, end)| {
+            matches!(start, RangeEnd::Name(_)) || matches!(end, RangeEnd::Name(_))
+        })
         .map(|(start, end)| Specifier::NamedRange(start, end))
         .parse_next(i)
 }
@@ -304,7 +322,7 @@ fn any(i: &mut &str) -> winnow::Result<Specifier> {
 }
 
 fn specifier(i: &mut &str) -> winnow::Result<Specifier> {
-    alt((any, all, range, point, named_range)).parse_next(i)
+    alt((any, all, range, named_range, point)).parse_next(i)
 }
 
 fn root_specifier(i: &mut &str) -> winnow::Result<RootSpecifier> {
@@ -497,9 +515,13 @@ mod test {
     }
 
     #[test]
-    fn ranges_join_two_numbers_or_two_names() {
+    fn ranges_join_numbers_or_names() {
         assert_rule(range, &["1-4"], &["-4", "1-", "MON-FRI"]);
-        assert_rule(named_range, &["TUES-THURS", "Jan-Mar"], &["3-THURS"]);
+        assert_rule(
+            named_range,
+            &["TUES-THURS", "Jan-Mar", "3-THURS", "Jan-6"],
+            &["1-4", "MON-", "-FRI"],
+        );
     }
 
     #[test]
