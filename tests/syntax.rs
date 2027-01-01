@@ -258,3 +258,48 @@ fn fields_must_be_separated_by_whitespace() {
         assert!(!error.contains("whitespace"), "{expression:?}: {error}");
     }
 }
+
+#[test]
+fn fields_contain_no_whitespace() {
+    use cron::Dialect;
+
+    // Whitespace before or after a `,`, `-` or `/` ends the field, as in
+    // every cron implementation, so what follows can't start a field.
+    let dialects = [
+        ("default", Dialect::default()),
+        ("crontab", Dialect::crontab()),
+        ("quartz", Dialect::quartz()),
+    ];
+    for (name, dialect) in &dialects {
+        for expression in [
+            "0 0 12 1 , 15 * ?",
+            "0 0 12 1, 15 * ?",
+            "0 0 12 ? * MON - FRI",
+            "0 0 12 ? * MON- FRI",
+            "0 0 12 ? * MON -FRI",
+            "0 0/15 * ? * MON-FRI /2",
+            "0 0 12 ? * 2 - 6",
+        ] {
+            let error = dialect.parse(expression).expect_err(expression).to_string();
+            assert!(
+                error.contains("expected no whitespace inside a field"),
+                "{name}, {expression:?}: {error}"
+            );
+        }
+    }
+    // The examples from #181, each in the dialect it was reported for.
+    for (dialect, expression) in [
+        (Dialect::crontab(), "0 ,30 12 * * *"),
+        (Dialect::crontab(), "0 12 * * MON - FRI"),
+        (Dialect::quartz(), "0 0 12 ? * MON-FRI /2"),
+    ] {
+        assert!(dialect.parse(expression).is_err(), "{expression:?}");
+    }
+    // Whitespace around the fields, of any kind, is still fine.
+    for expression in ["  0 12 * * 1-5  ", "0\t12\t*\t*\t1-5", "0 12 * *\n1-5"] {
+        assert!(
+            Schedule::from_str(expression).is_ok(),
+            "{expression:?} should parse"
+        );
+    }
+}

@@ -1,6 +1,8 @@
-use winnow::ascii::{alpha1, digit1, multispace0};
-use winnow::combinator::{alt, delimited, eof, fail, repeat_till, separated, separated_pair};
-use winnow::error::{StrContext, StrContextValue};
+use winnow::ascii::{alpha1, digit1, multispace0, multispace1};
+use winnow::combinator::{
+    alt, delimited, eof, fail, preceded, repeat_till, separated, separated_pair,
+};
+use winnow::error::{ContextError, StrContext, StrContextValue};
 use winnow::prelude::*;
 
 use std::borrow::Cow;
@@ -71,7 +73,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     }
     // Checking for the end before each field spares a failed attempt to read
     // one more field after the last.
-    let (fields, _): (Vec<Field>, _) = repeat_till(1.., separate_field, eof)
+    let (fields, _): (Vec<Field>, _) = preceded(multispace0, repeat_till(1.., separate_field, eof))
         .parse(expression)
         .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
     let layout = dialect.layout(fields.len())?;
@@ -241,15 +243,11 @@ where
 }
 
 fn ordinal(i: &mut &str) -> winnow::Result<u32> {
-    delimited(multispace0, digit1, multispace0)
-        .try_map(u32::from_str)
-        .parse_next(i)
+    digit1.try_map(u32::from_str).parse_next(i)
 }
 
 fn name(i: &mut &str) -> winnow::Result<String> {
-    delimited(multispace0, alpha1, multispace0)
-        .map(ToOwned::to_owned)
-        .parse_next(i)
+    alpha1.map(ToOwned::to_owned).parse_next(i)
 }
 
 fn point(i: &mut &str) -> winnow::Result<Specifier> {
@@ -297,7 +295,7 @@ fn root_specifier(i: &mut &str) -> winnow::Result<RootSpecifier> {
 fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
     let list = separated(1.., root_specifier, ",");
     let single_item = root_specifier.map(|spec| vec![spec]);
-    delimited(multispace0, alt((list, single_item)), multispace0).parse_next(i)
+    alt((list, single_item)).parse_next(i)
 }
 
 /// One field of an expression. Whether `?` is allowed depends on which field
@@ -307,24 +305,42 @@ fn field(i: &mut &str) -> winnow::Result<Field> {
     Ok(Field { specifiers })
 }
 
-/// A field that is followed by whitespace or ends the expression. Without this,
-/// `0 12 * *1` would be read as `0 12 * * 1`.
+/// A field, and the whitespace that ends it unless it ends the expression.
+/// Fields are separated by whitespace and contain none, as in every cron
+/// implementation: `0 12 * *1` is not `0 12 * * 1`, and `MON - FRI` is not
+/// `MON-FRI`.
 fn separate_field(i: &mut &str) -> winnow::Result<Field> {
-    let (field, text) = field.with_taken().parse_next(i)?;
-    if i.is_empty() || text.ends_with(|c: char| c.is_ascii_whitespace()) {
+    fn continues_after_whitespace(rest: &str) -> bool {
+        let trimmed = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        trimmed.len() < rest.len() && trimmed.starts_with(|c: char| c.is_ascii_alphanumeric())
+    }
+
+    let field = field.parse_next(i)?;
+    if i.is_empty() {
         return Ok(field);
     }
-    // Text that could start another field means the two run together.
-    // Anything else, such as the `-` of an unfinished range, is a mistake
-    // in this field, which the generic error describes better.
-    if i.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '*' || c == '?') {
-        fail.context(StrContext::Expected(StrContextValue::Description(
-            "whitespace between fields",
-        )))
-        .parse_next(i)
-    } else {
-        fail.parse_next(i)
+    let separated = multispace1::<_, ContextError>.parse_next(i).is_ok();
+    let separator_next = i.starts_with([',', '-', '/']);
+    if separated && !separator_next {
+        return Ok(field);
     }
+    let problem = if separated {
+        // As in `1 ,15`: whitespace before a separator.
+        "no whitespace inside a field"
+    } else if separator_next && continues_after_whitespace(&i[1..]) {
+        // As in `1, 15`: whitespace after a separator, then a number or
+        // name that would complete it.
+        "no whitespace inside a field"
+    } else if i.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '*' || c == '?') {
+        // As in `*1`: text that could start another field.
+        "whitespace between fields"
+    } else {
+        // Anything else, such as the `-` of an unfinished range, is a
+        // mistake in this field, which the generic error describes better.
+        return fail.parse_next(i);
+    };
+    fail.context(StrContext::Expected(StrContextValue::Description(problem)))
+        .parse_next(i)
 }
 
 fn shorthand_yearly(i: &mut &str) -> winnow::Result<ScheduleFields> {

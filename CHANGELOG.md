@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- A field can't contain whitespace, in any dialect: `MON - FRI` and
+  `1, 15` are errors, as they are in cronie and Quartz. Write `MON-FRI` and
+  `1,15`. Such an expression was read as if the spaces weren't there, and is
+  now always an error, never a different schedule. `Dialect::crontab()` and
+  `Dialect::quartz()` accepted it too, though they follow implementations
+  that don't (#181).
+
 ### Fixed
 
 - Fields that run together, as in `0 12 * *1`, are an error. It was read as
