@@ -2,7 +2,8 @@
 //!
 //! Each case below names a cron expression, a time zone and a start instant.
 //! Expressions use the default syntax, with an optional seconds field first
-//! and an optional year field last (see `default_with_seconds`).
+//! and an optional year field last, and the default rules unless a case says
+//! otherwise (see `Rules`).
 //! The test computes the fire times strictly after that start ("next", from
 //! `Schedule::after`) and strictly before it ("prev", from `Schedule::before`),
 //! and compares them, as RFC 3339 text, with `tests/golden/schedules.txt`.
@@ -24,25 +25,65 @@
 //! which tz database version is installed, cases use past dates, or future
 //! dates only in zones whose rules have been stable for decades.
 
-use cron::{DayMatching, Dialect, Presence};
+use cron::{ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, SkippedTimes};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// The default syntax, with an optional seconds field first and an optional
-/// year field last: five fields are read as in a crontab, six start with
-/// seconds, and seven also end with a year. Sunday is 0 or 7.
-fn default_with_seconds(day_matching: DayMatching) -> Dialect {
-    Dialect::builder()
-        .seconds(Presence::Optional)
-        .years(Presence::Optional)
-        .day_matching(day_matching)
-        .build()
-}
-
 /// How many fire times to record in each direction unless a case says otherwise.
 const DEFAULT_COUNT: usize = 6;
+
+/// The rules a case reads its expression with, beyond the syntax.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rules {
+    /// The defaults: a day matching either day field matches, and schedules
+    /// for fixed times of day handle clock changes as cronie does.
+    Default,
+    /// A day must match both day fields.
+    BothDays,
+    /// Every schedule fires at every instant its fields allow: never in a
+    /// skipped period, and each time a repeated period occurs.
+    EveryInstant,
+    /// Clock changes are handled as Quartz does: skipped fire times don't
+    /// happen, and repeated ones happen only the last time.
+    Quartz,
+}
+
+impl Rules {
+    /// How the fixture names these rules, or `None` for the defaults.
+    fn label(self) -> Option<&'static str> {
+        match self {
+            Rules::Default => None,
+            Rules::BothDays => Some("both day fields must match"),
+            Rules::EveryInstant => Some("every instant: skip gaps, fire in each pass"),
+            Rules::Quartz => Some("as Quartz: skip gaps, fire in the last pass"),
+        }
+    }
+
+    /// The default syntax, with an optional seconds field first and an
+    /// optional year field last: five fields are read as in a crontab, six
+    /// start with seconds, and seven also end with a year. Sunday is 0 or 7.
+    fn dialect(self) -> Dialect {
+        let builder = Dialect::builder()
+            .seconds(Presence::Optional)
+            .years(Presence::Optional);
+        match self {
+            Rules::Default => builder.build(),
+            Rules::BothDays => builder.day_matching(DayMatching::Both).build(),
+            Rules::EveryInstant => builder
+                .skipped_times(SkippedTimes::Skip)
+                .repeated_times(RepeatedTimes::EachPass)
+                .clock_change_scope(ClockChangeScope::AllSchedules)
+                .build(),
+            Rules::Quartz => builder
+                .skipped_times(SkippedTimes::Skip)
+                .repeated_times(RepeatedTimes::LastPass)
+                .clock_change_scope(ClockChangeScope::AllSchedules)
+                .build(),
+        }
+    }
+}
 
 struct Case {
     /// A short, unique identifier, shown in the fixture and in failures.
@@ -55,9 +96,14 @@ struct Case {
     start: &'static str,
     /// Fire times to record in each direction.
     count: usize,
-    /// How the day-of-month and day-of-week fields combine when both
-    /// restrict the days. Most cases use the default, `Either`.
-    day_matching: DayMatching,
+    rules: Rules,
+}
+
+impl Case {
+    /// This case, read with `rules` instead of the defaults.
+    const fn with(self, rules: Rules) -> Case {
+        Case { rules, ..self }
+    }
 }
 
 const fn case(
@@ -66,14 +112,7 @@ const fn case(
     zone: &'static str,
     start: &'static str,
 ) -> Case {
-    Case {
-        name,
-        expression,
-        zone,
-        start,
-        count: DEFAULT_COUNT,
-        day_matching: DayMatching::Either,
-    }
+    case_n(name, expression, zone, start, DEFAULT_COUNT)
 }
 
 const fn case_n(
@@ -89,25 +128,7 @@ const fn case_n(
         zone,
         start,
         count,
-        day_matching: DayMatching::Either,
-    }
-}
-
-/// A case whose days must match both day fields.
-const fn both_days_case(
-    name: &'static str,
-    expression: &'static str,
-    zone: &'static str,
-    start: &'static str,
-    count: usize,
-) -> Case {
-    Case {
-        name,
-        expression,
-        zone,
-        start,
-        count,
-        day_matching: DayMatching::Both,
+        rules: Rules::Default,
     }
 }
 
@@ -116,13 +137,13 @@ const CASES: &[Case] = &[
 
     // Lists, ranges, names and a year step together, on days that match
     // both day fields.
-    both_days_case(
+    case(
         "lists_ranges_names_and_year_step",
         "0 30 9,12,15 1,15 May-Aug Mon,Wed,Fri 2018/2",
         "UTC",
         "2018-01-01T00:00:00Z",
-        DEFAULT_COUNT,
-    ),
+    )
+    .with(Rules::BothDays),
     // Every second: the smallest step, carrying across minute, hour and day.
     case(
         "every_second_across_midnight",
@@ -331,8 +352,8 @@ const CASES: &[Case] = &[
         "Europe/Paris",
         "2021-03-28T00:30:00+01:00",
     ),
-    // Daily at 02:30 in Paris: 2021-03-28 has no 02:30, so the schedule does
-    // not fire that day.
+    // Daily at 02:30 in Paris: 2021-03-28 has no 02:30, so the schedule
+    // fires when the clocks go forward, at 03:00.
     case(
         "paris_spring_forward_daily_in_gap",
         "0 30 2 * * *",
@@ -348,7 +369,7 @@ const CASES: &[Case] = &[
         10,
     ),
     // Midnight does not exist in Sao Paulo on 2018-11-04 (00:00 to 01:00), so
-    // a midnight schedule skips that day.
+    // a midnight schedule fires at 01:00 that day.
     case(
         "sao_paulo_midnight_gap",
         "0 0 0 * * *",
@@ -356,6 +377,8 @@ const CASES: &[Case] = &[
         "2018-11-02T12:00:00-03:00",
     ),
     // Samoa skipped 2011-12-30 entirely when it moved across the date line.
+    // Noon on that day fires when the clocks jumped, at midnight starting
+    // 2011-12-31.
     case(
         "apia_skipped_day",
         "0 0 12 * * *",
@@ -374,7 +397,7 @@ const CASES: &[Case] = &[
         12,
     ),
     // Daily at 02:30 in Paris on the fall-back day: 02:30 happens twice, and
-    // the schedule fires at both instants.
+    // the schedule fires only the first time.
     case(
         "paris_fall_back_daily_in_repeated_hour",
         "0 30 2 * * *",
@@ -405,7 +428,8 @@ const CASES: &[Case] = &[
         "2019-10-27T01:30:00+02:00",
         12,
     ),
-    // Daily at 01:30 in New York on the fall-back day (01:30 happens twice).
+    // Daily at 01:30 in New York on the fall-back day: 01:30 happens twice,
+    // and the schedule fires only the first time.
     case(
         "new_york_fall_back_daily",
         "0 30 1 * * *",
@@ -440,7 +464,8 @@ const CASES: &[Case] = &[
         8,
     ),
     // Santiago turned clocks back at midnight (2019-04-07 00:00 to 2019-04-06
-    // 23:00), so the date itself repeats an hour.
+    // 23:00), so the date itself repeats an hour. 23:00 fires only the first
+    // time.
     case(
         "santiago_fall_back_at_midnight",
         "0 0 0,23 * * *",
@@ -449,7 +474,9 @@ const CASES: &[Case] = &[
     ),
     // ---- Longer periods across offset changes ----
 
-    // Weekly on Sunday at 02:30 in Paris, across both 2021 offset changes.
+    // Weekly on Sunday at 02:30 in Paris, across both 2021 offset changes:
+    // at 03:00 on the day clocks go forward, and once on the day they go
+    // back.
     case_n(
         "paris_weekly_across_both_changes",
         "0 30 2 * * Sun",
@@ -474,6 +501,92 @@ const CASES: &[Case] = &[
         "Europe/Paris",
         "2087-10-26T01:30:00+02:00",
     ),
+    // ---- The rules for clock changes ----
+
+    // With the default rules, a fixed-time schedule whose time is skipped
+    // fires when the clocks go forward: 02:30 on 2021-03-28 in Paris fires
+    // at 03:00. With every-instant rules, it doesn't fire that day.
+    case(
+        "paris_spring_forward_daily_in_gap_every_instant",
+        "0 30 2 * * *",
+        "Europe/Paris",
+        "2021-03-26T12:00:00+01:00",
+    )
+    .with(Rules::EveryInstant),
+    // Several fixed times skipped by the same change fire once, together,
+    // at 03:00, which is itself a fire time. Starting after the change shows
+    // the same going backward.
+    case(
+        "paris_spring_forward_several_fixed_times_in_gap",
+        "0 0,30 2,3 * * *",
+        "Europe/Paris",
+        "2021-03-28T03:15:00+02:00",
+    ),
+    // A range of hours is still a fixed time of day: on the fall-back day,
+    // 02:00 fires only in the first pass.
+    case(
+        "paris_fall_back_hour_range_is_fixed_time",
+        "0 0 1-3 * * *",
+        "Europe/Paris",
+        "2021-10-30T12:00:00+02:00",
+    ),
+    // The same daily 02:30 on the fall-back day, under each rule for
+    // repeated times: first pass by default, each pass, and last pass.
+    case(
+        "paris_fall_back_daily_every_instant",
+        "0 30 2 * * *",
+        "Europe/Paris",
+        "2021-10-29T12:00:00+02:00",
+    )
+    .with(Rules::EveryInstant),
+    case(
+        "paris_fall_back_daily_as_quartz",
+        "0 30 2 * * *",
+        "Europe/Paris",
+        "2021-10-29T12:00:00+02:00",
+    )
+    .with(Rules::Quartz),
+    // A minute field starting with `*` makes the schedule not a fixed time
+    // of day, so it fires at every instant its fields allow: nothing in the
+    // skipped hour, and both passes of the repeated one.
+    case(
+        "paris_spring_forward_star_minutes_not_fixed_time",
+        "0 */20 2 * * *",
+        "Europe/Paris",
+        "2021-03-27T12:00:00+01:00",
+    ),
+    case_n(
+        "paris_fall_back_star_minutes_not_fixed_time",
+        "0 */20 2 * * *",
+        "Europe/Paris",
+        "2021-10-30T12:00:00+02:00",
+        8,
+    ),
+    // So does a seconds field starting with `*`.
+    case(
+        "paris_spring_forward_star_seconds_not_fixed_time",
+        "*/20 30 2 * * *",
+        "Europe/Paris",
+        "2021-03-27T12:00:00+01:00",
+    ),
+    // Quartz's rules apply to every schedule: every 15 minutes fires only in
+    // the last pass of the repeated hour.
+    case_n(
+        "paris_fall_back_quarter_hours_as_quartz",
+        "0 */15 * * * *",
+        "Europe/Paris",
+        "2021-10-31T01:40:00+02:00",
+        8,
+    )
+    .with(Rules::Quartz),
+    // Lord Howe Island's clocks jump 30 minutes, from 02:00 to 02:30: a
+    // fixed time of 02:15 fires at 02:30.
+    case(
+        "lord_howe_spring_forward_fixed_time",
+        "0 15 2 * * *",
+        "Australia/Lord_Howe",
+        "2022-10-01T12:00:00+10:30",
+    ),
     // ---- Combining the day-of-month and day-of-week fields ----
 
     // With both day fields restricted, a day that matches either fires:
@@ -488,13 +601,14 @@ const CASES: &[Case] = &[
     ),
     // The same days read with the rule that both must match: only Friday
     // the 13th.
-    both_days_case(
+    case_n(
         "both_day_fields_must_match",
         "0 12 13 * 5",
         "UTC",
         "2023-01-01T00:00:00Z",
         4,
-    ),
+    )
+    .with(Rules::BothDays),
     // A day field that starts with `*` doesn't restrict the days, even with
     // a step, so both fields must match: Mondays that fall on odd days.
     case_n(
@@ -514,8 +628,8 @@ const CASES: &[Case] = &[
         10,
     ),
     // Either rule across a clock-forward gap in New York: 02:30 on the 13th
-    // or on Sundays. Sunday 2023-03-12 02:30 does not exist and is skipped;
-    // Monday the 13th still fires.
+    // or on Sundays. Sunday 2023-03-12 has no 02:30, so it fires at 03:00,
+    // and Monday the 13th still fires.
     case_n(
         "either_day_field_across_gap",
         "30 2 13 * 0",
@@ -562,7 +676,9 @@ fn render() -> String {
     .unwrap();
     for case in CASES {
         let tz = TimeZone::get(case.zone).unwrap_or_else(|e| panic!("case {}: {e}", case.name));
-        let schedule = default_with_seconds(case.day_matching)
+        let schedule = case
+            .rules
+            .dialect()
             .parse(case.expression)
             .unwrap_or_else(|e| panic!("case {}: {e}", case.name));
         let start = case
@@ -584,8 +700,8 @@ fn render() -> String {
 
         writeln!(out).unwrap();
         writeln!(out, "== {}", case.name).unwrap();
-        if case.day_matching == DayMatching::Both {
-            writeln!(out, "day matching: both").unwrap();
+        if let Some(label) = case.rules.label() {
+            writeln!(out, "rules: {label}").unwrap();
         }
         writeln!(out, "expression: {}", case.expression).unwrap();
         writeln!(out, "zone: {}", case.zone).unwrap();

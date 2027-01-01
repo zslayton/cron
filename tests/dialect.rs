@@ -1,20 +1,27 @@
 //! Reading expressions with different field layouts through `Dialect`.
 
-use cron::{DayMatching, Dialect, Presence, Schedule, WeekdayNumbering};
+use cron::{
+    ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, Schedule, SkippedTimes,
+    WeekdayNumbering,
+};
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
 use std::str::FromStr;
 use Presence::{Forbidden, Optional, Required};
 
-/// Not `Dialect::quartz()`: Quartz's fields and day numbering, read
-/// leniently, so `?` is optional, as in versions 0.18 and earlier.
+/// Not `Dialect::quartz()`: Quartz's fields, day numbering and handling of
+/// clock changes, read leniently, so `?` is optional, as in versions 0.18
+/// and earlier.
 fn lenient_quartz() -> Dialect {
     Dialect::builder()
         .seconds(Required)
         .years(Optional)
         .weekday_numbering(WeekdayNumbering::SundayIsOne)
         .day_matching(DayMatching::Both)
+        .skipped_times(SkippedTimes::Skip)
+        .repeated_times(RepeatedTimes::LastPass)
+        .clock_change_scope(ClockChangeScope::AllSchedules)
         .build()
 }
 
@@ -90,7 +97,7 @@ fn quartz_numbers_sunday_as_one() {
     let start = utc(2024, 3, 1, 12, 0, 0);
     let quartz = Dialect::quartz().parse("0 0 12 ? * 2-6").unwrap();
     let crontab = Schedule::from_str("0 12 * * 1-5").unwrap();
-    assert!(quartz.timeunitspec_eq(&crontab));
+    assert_eq!(quartz.days_of_week(), crontab.days_of_week());
     assert_eq!(after(&quartz, &start, 5), after(&crontab, &start, 5));
     assert!(Dialect::quartz().parse("0 0 12 ? * 0").is_err());
 }
@@ -105,7 +112,7 @@ fn numbering_can_be_chosen_separately_from_the_layout() {
         .parse("0 0 12 * * 1-5")
         .unwrap();
     let quartz = Dialect::quartz().parse("0 0 12 ? * 2-6").unwrap();
-    assert!(schedule.timeunitspec_eq(&quartz));
+    assert_eq!(schedule.days_of_week(), quartz.days_of_week());
 }
 
 #[test]
@@ -431,4 +438,66 @@ fn quartz_requires_both_day_fields_to_match() {
     // The lenient Quartz layout keeps the rule of versions 0.18 and earlier.
     let both = lenient_quartz().parse("0 0 12 10 * 6").unwrap();
     assert_eq!(january_2023_days(&both), []);
+}
+
+/// The fire times of `schedule` on the days Paris's clocks changed in 2021,
+/// with their offsets.
+fn paris_transition_days(schedule: &Schedule) -> Vec<String> {
+    let paris = TimeZone::get("Europe/Paris").unwrap();
+    let mut times = Vec::new();
+    for (start, end) in [
+        ("2021-03-27T23:00:00Z", "2021-03-28T22:00:00Z"),
+        ("2021-10-30T22:00:00Z", "2021-10-31T23:00:00Z"),
+    ] {
+        let at = |instant: &str| {
+            instant
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .to_zoned_datetime(paris.clone())
+        };
+        times.extend(
+            schedule
+                .fire_times(at(start)..at(end))
+                .map(|t| t.strftime("%m-%d %H:%M%:z").to_string()),
+        );
+    }
+    times
+}
+
+#[test]
+fn each_preset_handles_clock_changes_as_its_implementation_does() {
+    // cronie: a skipped 02:30 fires at 03:00, and a repeated one fires the
+    // first time.
+    let cronie = ["03-28 03:00+02:00", "10-31 02:30+02:00"];
+    for dialect in [Dialect::default(), Dialect::crontab()] {
+        let schedule = dialect.parse("30 2 * * *").unwrap();
+        assert_eq!(paris_transition_days(&schedule), cronie);
+    }
+    // Quartz: a skipped 02:30 doesn't fire, and a repeated one fires the
+    // last time.
+    let quartz = Dialect::quartz().parse("0 30 2 * * ?").unwrap();
+    assert_eq!(paris_transition_days(&quartz), ["10-31 02:30+01:00"]);
+    // Both fire every 20 minutes of the hour with a star in the minute field,
+    // but cronie fires in both passes of the repeated hour.
+    let every_20 = Schedule::from_str("*/20 2 * * *").unwrap();
+    assert_eq!(
+        paris_transition_days(&every_20),
+        [
+            "10-31 02:00+02:00",
+            "10-31 02:20+02:00",
+            "10-31 02:40+02:00",
+            "10-31 02:00+01:00",
+            "10-31 02:20+01:00",
+            "10-31 02:40+01:00",
+        ]
+    );
+    let quartz_every_20 = Dialect::quartz().parse("0 */20 2 ? * *").unwrap();
+    assert_eq!(
+        paris_transition_days(&quartz_every_20),
+        [
+            "10-31 02:00+01:00",
+            "10-31 02:20+01:00",
+            "10-31 02:40+01:00"
+        ]
+    );
 }

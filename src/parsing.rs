@@ -53,6 +53,15 @@ impl FromStr for Schedule {
 
 /// Reads `expression` with the conventions of `dialect`.
 pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleFields, Error> {
+    let (mut fields, fixed_times) = read_fields(dialect, expression)?;
+    fields.clock_changes = dialect.clock_changes(fixed_times);
+    Ok(fields)
+}
+
+/// Reads the fields of `expression`, and whether it is for fixed times of
+/// day: whether none of its seconds, minute and hour fields starts with `*`,
+/// as cronie decides.
+fn read_fields(dialect: &Dialect, expression: &str) -> Result<(ScheduleFields, bool), Error> {
     if expression.trim() == "@reboot" {
         return Err(ErrorKind::Expression(
             "@reboot runs a command at startup and names no times, so it is not a schedule"
@@ -67,9 +76,12 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         .into());
     }
     if expression.trim_start().starts_with('@') {
-        return shorthand
+        let fields = shorthand
             .parse(expression)
-            .map_err(|parse_error| ErrorKind::Expression(format!("{parse_error}")).into());
+            .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
+        // cronie reads `@hourly` as `0 * * * *`, whose hour field is `*`.
+        let fixed_times = expression.trim() != "@hourly";
+        return Ok((fields, fixed_times));
     }
     // Checking for the end before each field spares a failed attempt to read
     // one more field after the last.
@@ -84,6 +96,8 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     let either_day_field = dialect.day_matching() == DayMatching::Either
         && fields[first + 2].restricts_days()
         && fields[first + 4].restricts_days();
+    // The seconds field, if any, the minute field and the hour field.
+    let fixed_times = !fields[..first + 2].iter().any(Field::starts_with_star);
     let mut fields = fields.into_iter();
     let mut next = || {
         fields
@@ -121,7 +135,7 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
         years,
     );
     schedule_fields.either_day_field = either_day_field;
-    Ok(schedule_fields)
+    Ok((schedule_fields, fixed_times))
 }
 
 /// Rejects syntax that the implementation a strict dialect follows doesn't
@@ -201,17 +215,22 @@ pub struct Field {
 }
 
 impl Field {
-    /// Whether this day field restricts the days, for combining the two day
-    /// fields. As in cronie, a field that starts with `*` or `?` doesn't,
-    /// even when a step or other values follow, as in `*/2`.
-    fn restricts_days(&self) -> bool {
-        let starts_unrestricted = match self.specifiers.first() {
+    /// Whether this field starts with `*` or `?`, even when a step or other
+    /// values follow, as in `*/2` or `*,5`.
+    fn starts_with_star(&self) -> bool {
+        match self.specifiers.first() {
             Some(RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _)) => {
                 matches!(specifier, Specifier::All | Specifier::Any)
             }
             _ => false,
-        };
-        !starts_unrestricted
+        }
+    }
+
+    /// Whether this day field restricts the days, for combining the two day
+    /// fields. As in cronie, a field that starts with `*` or `?` doesn't,
+    /// even when a step or other values follow, as in `*/2`.
+    fn restricts_days(&self) -> bool {
+        !self.starts_with_star()
     }
 }
 

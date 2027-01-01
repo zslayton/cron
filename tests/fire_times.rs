@@ -246,3 +246,60 @@ fn fire_times_bounds_compare_instants_within_a_repeated_hour() {
     backward.reverse();
     assert_eq!(backward, expected);
 }
+
+#[test]
+fn includes_agrees_with_the_search_around_clock_changes() {
+    use cron::{ClockChangeScope, Dialect, Presence, RepeatedTimes, SkippedTimes};
+
+    let rules = [
+        (SkippedTimes::RunAfterGap, RepeatedTimes::FirstPass),
+        (SkippedTimes::Skip, RepeatedTimes::EachPass),
+        (SkippedTimes::Skip, RepeatedTimes::LastPass),
+    ];
+    let expressions = [
+        "0 30 2 * * *",
+        "0 0,30 2,3 * * *",
+        "0 15 2 * * *",
+        "0 */20 2 * * *",
+        "0 0 * * * *",
+    ];
+    // Both of Paris's changes in 2021, and Lord Howe's 30-minute ones.
+    let days = [
+        ("Europe/Paris", "2021-03-27T22:00:00Z"),
+        ("Europe/Paris", "2021-10-30T21:00:00Z"),
+        ("Australia/Lord_Howe", "2022-10-01T14:00:00Z"),
+        ("Australia/Lord_Howe", "2022-04-02T13:00:00Z"),
+    ];
+    for (skipped, repeated) in rules {
+        for scope in [ClockChangeScope::FixedTimes, ClockChangeScope::AllSchedules] {
+            let dialect = Dialect::builder()
+                .seconds(Presence::Optional)
+                .skipped_times(skipped)
+                .repeated_times(repeated)
+                .clock_change_scope(scope)
+                .build();
+            for expression in expressions {
+                let schedule = dialect.parse(expression).unwrap();
+                for (name, start) in days {
+                    let start = start
+                        .parse::<Timestamp>()
+                        .unwrap()
+                        .to_zoned_datetime(zone(name));
+                    let end = start.checked_add(SignedDuration::from_hours(6)).unwrap();
+                    let fire_times: Vec<_> = schedule.fire_times(&start..&end).collect();
+                    // Every minute of the six hours around the change.
+                    let mut minute = start.clone();
+                    while minute < end {
+                        assert_eq!(
+                            schedule.includes(&minute),
+                            fire_times.contains(&minute),
+                            "{expression:?} at {} with {skipped:?}, {repeated:?}, {scope:?}",
+                            rfc3339(&minute),
+                        );
+                        minute = minute.checked_add(SignedDuration::from_mins(1)).unwrap();
+                    }
+                }
+            }
+        }
+    }
+}

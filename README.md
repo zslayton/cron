@@ -50,9 +50,14 @@ let latest_first: Vec<_> = schedule.fire_times(..=t).rev().take(3).collect();
 ```
 
 A schedule is evaluated in the time zone of the starting time: `30 9 * * *`
-fires at 09:30 local time there. When clocks go forward, fire times in the
-skipped period do not occur. When clocks go back, fire times in the repeated
-period occur once in each pass.
+fires at 09:30 local time there. Around clock changes, the default follows
+cronie: a schedule for a fixed time of day, such as `30 2 * * *`, fires at
+03:00 on a day when clocks go forward from 02:00 to 03:00, and once, the first
+time, on a day when 02:30 happens twice. A schedule whose minute or hour
+field starts with `*`, such as `*/15 * * * *`, fires at every instant its
+fields allow: not at all in the skipped hour, and in each pass through the
+repeated one. `Dialect::builder()` can choose other rules, and
+`Dialect::quartz()` follows Quartz.
 
 Schedules fire from 1970 to the year 3000, and in dialects with a year field,
 such as Quartz's `0 0 12 1 1 ? 2030-2040`, an expression can name any year in

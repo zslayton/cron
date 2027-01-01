@@ -4,6 +4,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::ops::RangeBounds;
 use std::sync::Arc;
 
+use crate::dialect::ClockChanges;
 use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 use crate::ordinal::*;
 use crate::search::Direction;
@@ -121,20 +122,23 @@ impl Schedule {
         date_time.subsec_nanosecond() == 0 && self.includes(date_time)
     }
 
-    /// Whether `date_time` is a fire time of this schedule, judged by its
-    /// local date and time in its own time zone. Any fraction of a second is
-    /// ignored.
+    /// Whether `date_time` is a fire time of this schedule in its time zone.
+    /// Any fraction of a second is ignored.
+    ///
+    /// Around clock changes, this agrees with the fire times that
+    /// [`Schedule::after`] and [`Schedule::before`] find: for example, with
+    /// [`RepeatedTimes::FirstPass`], the second 01:30 of a day when clocks go
+    /// back is not a fire time, and with [`SkippedTimes::RunAfterGap`], the
+    /// end of a skipped period can be one.
+    ///
+    /// [`RepeatedTimes::FirstPass`]: crate::RepeatedTimes::FirstPass
+    /// [`SkippedTimes::RunAfterGap`]: crate::SkippedTimes::RunAfterGap
     pub fn includes(&self, date_time: &ZonedDateTime) -> bool {
-        let year = date_time.year();
-        self.fields.years.includes(year as Ordinal)
-            && self.fields.months.includes(date_time.month() as Ordinal)
-            && self.fields.includes_day(
-                date_time.day() as Ordinal,
-                date_time.weekday().to_sunday_one_offset() as Ordinal,
-            )
-            && self.fields.hours.includes(date_time.hour() as Ordinal)
-            && self.fields.minutes.includes(date_time.minute() as Ordinal)
-            && self.fields.seconds.includes(date_time.second() as Ordinal)
+        if self.fields.matches_local(date_time.datetime()) {
+            self.fields.fires_in_pass_of(date_time)
+        } else {
+            self.fires_at_gap_end(date_time)
+        }
     }
 
     /// Returns a [TimeUnitSpec] describing the years included in this [Schedule].
@@ -188,6 +192,14 @@ impl Schedule {
         &self.fields.seconds
     }
 
+    /// Whether this schedule fires at the same times as `other`, whatever
+    /// their expressions: `@weekly` and `0 0 * * 0` do. Unlike `==`, this
+    /// doesn't compare the expressions as written.
+    ///
+    /// Schedules read with different dialects can differ around clock
+    /// changes even when every field is the same (see
+    /// [`SkippedTimes`](crate::SkippedTimes) and
+    /// [`RepeatedTimes`](crate::RepeatedTimes)).
     pub fn timeunitspec_eq(&self, other: &Schedule) -> bool {
         self.fields == other.fields
     }
@@ -225,6 +237,8 @@ pub struct ScheduleFields {
     /// day matching both. Set only when the dialect says so and both fields
     /// restrict the days.
     pub(crate) either_day_field: bool,
+    /// How the schedule handles clock changes.
+    pub(crate) clock_changes: ClockChanges,
 }
 
 impl ScheduleFields {
@@ -258,6 +272,7 @@ impl ScheduleFields {
             minutes,
             seconds,
             either_day_field: false,
+            clock_changes: ClockChanges::EVERY_INSTANT,
         }
     }
 }

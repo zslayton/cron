@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### Clock changes follow cronie by default
+
+Around daylight-saving changes, schedules read with `Dialect::default()` and
+`Dialect::crontab()` now behave as cronie does. A schedule for a fixed time of
+day, one whose seconds, minute and hour fields don't start with `*` (such as
+`30 2 * * *`, `0 9-17 * * *` or `@daily`), changes:
+
+| | 0.19 | Now (cronie) |
+|---|---|---|
+| `30 2 * * *` on a day clocks go forward from 02:00 to 03:00 | doesn't fire | fires at 03:00 |
+| `30 1 * * *` on a day clocks go back from 02:00 to 01:00 | fires twice, an hour apart | fires once, the first time |
+| `0,30 2 * * *` on a day clocks go forward from 02:00 to 03:00 | doesn't fire | fires once, at 03:00 |
+
+Schedules whose minute or hour field starts with `*`, such as `*/15 * * * *`
+or `@hourly`, are unchanged: they fire at every instant their fields allow,
+so not in a skipped period, and in each pass through a repeated one.
+
+`Dialect::quartz()` now follows Quartz: a skipped fire time doesn't happen,
+and a repeated one happens only the last time, for every schedule.
+
+To keep the behavior of 0.19, build a dialect with
+`.skipped_times(SkippedTimes::Skip)` and
+`.repeated_times(RepeatedTimes::EachPass)`.
+
+### Added
+
+- `SkippedTimes`, `RepeatedTimes` and `ClockChangeScope`, builder options for
+  what happens to fire times when clocks change: whether a skipped fire time
+  is dropped or fires when the clocks go forward, which passes of a repeated
+  time fire, and whether the rules apply to every schedule or only to fixed
+  times of day.
+
 ### Changed
 
 - A field can't contain whitespace, in any dialect: `MON - FRI` and
@@ -10,6 +42,11 @@
   now always an error, never a different schedule. `Dialect::crontab()` and
   `Dialect::quartz()` accepted it too, though they follow implementations
   that don't (#181).
+- `Schedule::includes` agrees with the fire times around clock changes: a
+  pass that the rules leave out is not a fire time, and the end of a skipped
+  period is one when a skipped fire time moves there.
+- `Schedule::timeunitspec_eq` is documented: it compares the times two
+  schedules fire at, which includes their rules for clock changes.
 
 ### Fixed
 
