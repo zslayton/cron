@@ -17,7 +17,7 @@ pub(crate) use self::years::{FIRST_YEAR, LAST_YEAR};
 
 use crate::error::*;
 use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
-use crate::specifier::{RootSpecifier, Specifier};
+use crate::specifier::{RangeEnd, RootSpecifier, Specifier};
 use std::borrow::Cow;
 use std::ops::{Bound, RangeBounds, RangeInclusive};
 
@@ -269,6 +269,14 @@ where
         ))
         .into())
     }
+    /// The ordinal one end of a range stands for, whether it is a number or
+    /// a name.
+    fn ordinal_from_range_end(end: &RangeEnd) -> Result<Ordinal, Error> {
+        match end {
+            RangeEnd::Ordinal(ordinal) => Ok(*ordinal),
+            RangeEnd::Name(name) => Self::ordinal_from_name(name),
+        }
+    }
     fn validate_ordinal(ordinal: Ordinal) -> Result<Ordinal, Error> {
         //println!("validate_ordinal for {} => {}", Self::name(), ordinal);
         match ordinal {
@@ -318,8 +326,8 @@ where
                 }
             }
             NamedRange(ref start_name, ref end_name) => {
-                let start = Self::ordinal_from_name(start_name)?;
-                let end = Self::range_end(start, Self::ordinal_from_name(end_name)?);
+                let start = Self::ordinal_from_range_end(start_name)?;
+                let end = Self::range_end(start, Self::ordinal_from_range_end(end_name)?);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
