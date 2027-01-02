@@ -429,7 +429,7 @@ where
 {
     fn from_field(field: Field) -> Result<T, Error> {
         if let [RootSpecifier::Specifier(specifier)] = field.specifiers.as_slice() {
-            if *specifier == Specifier::All || (*specifier == Specifier::Any && T::accepts_any()) {
+            if *specifier == Specifier::All || (*specifier == Specifier::Any && T::ACCEPTS_ANY) {
                 return Ok(T::all());
             }
         }
