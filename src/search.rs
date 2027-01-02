@@ -20,6 +20,7 @@ use jiff::civil;
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use jiff::{Timestamp, ZonedDateTime};
 
+use crate::calendar::{days_in_month, weekday, MonthShape};
 use crate::dialect::{ClockChanges, RepeatedTimes, SkippedTimes};
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals, OrdinalsIter};
 use crate::schedule::{Schedule, ScheduleFields};
@@ -225,13 +226,11 @@ impl ScheduleFields {
                 for day in direction.walk(month_candidates, days.0, days.1) {
                     let day_matches = all_match
                         || if EITHER_DAY_FIELD {
-                            self.includes_day(day, weekday_from_sunday(year, month, day))
+                            self.includes_day(day, weekday(year, month, day))
                         } else {
                             // Every candidate is in the day-of-month field.
                             all_days_of_week
-                                || self
-                                    .days_of_week
-                                    .includes(weekday_from_sunday(year, month, day))
+                                || self.days_of_week.includes(weekday(year, month, day))
                         };
                     if !day_matches {
                         continue;
@@ -469,16 +468,13 @@ impl ScheduleFields {
     /// for day `n`. Used for schedules with days that depend on the month,
     /// such as `L` or `5#3`.
     fn matching_days(&self, year: Ordinal, month: Ordinal) -> u64 {
-        let length = days_in_month(month, year);
-        let first_weekday = weekday_from_sunday(year, month, 1);
-        let (by_month_extra, by_week_extra) = self.month_days.days(length, first_weekday);
+        let shape = MonthShape::of(year, month);
+        let (by_month_extra, by_week_extra) = self.month_days.days(shape);
         let mut days = 0;
-        for day in 1..=length {
-            // As in `MonthDays::days`: count weekdays from 0 to wrap with
-            // `% 7`, then from 1 again.
-            let weekday = (first_weekday + day - 2) % 7 + 1;
+        for day in 1..=shape.length {
             let by_month = self.days_of_month.includes(day) || by_month_extra & (1 << day) != 0;
-            let by_week = self.days_of_week.includes(weekday) || by_week_extra & (1 << day) != 0;
+            let by_week =
+                self.days_of_week.includes(shape.weekday(day)) || by_week_extra & (1 << day) != 0;
             let matches = if self.either_day_field {
                 by_month || by_week
             } else {
@@ -633,38 +629,10 @@ fn to_local(local: civil::DateTime) -> LocalDateTime {
     }
 }
 
-fn is_leap_year(year: Ordinal) -> bool {
-    year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
-}
-
-/// The number of days in `month` (1 to 12) of `year`.
-fn days_in_month(month: Ordinal, year: Ordinal) -> Ordinal {
-    match month {
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 31,
-    }
-}
-
-/// The day of the week of a Gregorian date, numbered as in the day-of-week
-/// field: Sunday is 1 and Saturday is 7.
-fn weekday_from_sunday(year: Ordinal, month: Ordinal, day: Ordinal) -> Ordinal {
-    // Sakamoto's method: count days from a fixed Sunday, treating January
-    // and February as the last months of the previous year so that the leap
-    // day falls at the end.
-    const MONTH_OFFSETS: [Ordinal; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-    let y = if month < 3 { year - 1 } else { year };
-    let sunday_based =
-        (y + y / 4 - y / 100 + y / 400 + MONTH_OFFSETS[month as usize - 1] + day) % 7;
-    sunday_based + 1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Dialect;
-    use jiff::civil::{date, Date};
 
     fn local(s: &str) -> LocalDateTime {
         to_local(s.parse::<civil::DateTime>().unwrap())
@@ -678,36 +646,6 @@ mod tests {
     ) -> Option<LocalDateTime> {
         let schedule = Dialect::default_with_seconds().parse(expression).unwrap();
         schedule.fields.first_match(local(start), direction, bound)
-    }
-
-    #[test]
-    fn weekday_matches_jiff_for_every_supported_day() {
-        let mut day: Date = date(1969, 1, 1);
-        while day <= date(2101, 12, 31) {
-            assert_eq!(
-                weekday_from_sunday(
-                    day.year() as Ordinal,
-                    day.month() as Ordinal,
-                    day.day() as Ordinal
-                ),
-                day.weekday().to_sunday_one_offset() as Ordinal,
-                "{day}"
-            );
-            day = day.tomorrow().unwrap();
-        }
-    }
-
-    #[test]
-    fn days_in_month_matches_jiff_for_every_supported_month() {
-        for year in 1969..=2101 {
-            for month in 1..=12 {
-                assert_eq!(
-                    days_in_month(month as Ordinal, year as Ordinal),
-                    date(year, month, 1).days_in_month() as Ordinal,
-                    "{year}-{month}"
-                );
-            }
-        }
     }
 
     #[test]

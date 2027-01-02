@@ -54,6 +54,7 @@
 /// Error types used by this crate.
 pub mod error;
 
+mod calendar;
 mod dialect;
 mod fire_times;
 mod month_days;

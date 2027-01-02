@@ -1,6 +1,7 @@
 //! Days that depend on the month they're in: `L`, `L-3`, `LW` and `15W` in
 //! the day-of-month field, and `5L` and `5#3` in the day-of-week field.
 
+use crate::calendar::MonthShape;
 use crate::ordinal::Ordinal;
 
 /// The days of a schedule's day fields that depend on the month. Days of the
@@ -54,14 +55,11 @@ impl MonthDays {
         self.weekdays |= 1 << (7 * (nth - 1) + weekday - 1);
     }
 
-    /// The days these stand for in a month of `length` days whose first day
-    /// is `first_weekday`: those from the day-of-month field, then those from
-    /// the day-of-week field, each with bit `n` for day `n`.
-    pub(crate) fn days(&self, length: Ordinal, first_weekday: Ordinal) -> (u64, u64) {
-        // Day `day` is `day - 1` days after the 1st. Counting weekdays from 0
-        // (`first_weekday - 1`) makes the wrap a plain `% 7`, and the `+ 1`
-        // counts from 1 again. Together the two `- 1`s make the `- 2`.
-        let weekday = |day: Ordinal| (first_weekday + day - 2) % 7 + 1;
+    /// The days these stand for in a month of the given shape: those from
+    /// the day-of-month field, then those from the day-of-week field, each
+    /// with bit `n` for day `n`.
+    pub(crate) fn days(&self, month: MonthShape) -> (u64, u64) {
+        let length = month.length;
         let mut by_month = 0u64;
         for days in bits(u64::from(self.before_last)) {
             // `L-n` is `n` days before the last day, which is day `length`.
@@ -71,42 +69,24 @@ impl MonthDays {
             }
         }
         for day in bits(u64::from(self.nearest_weekday)) {
+            // Bit 0 stands for `LW`, the weekday nearest the last day.
             let day = if day == 0 { length } else { day };
-            if day > length {
-                continue;
+            if day <= length {
+                by_month |= 1 << month.nearest_weekday(day);
             }
-            // The nearest weekday never crosses into another month: from a
-            // Saturday on the 1st it moves forward to Monday the 3rd, and
-            // from a Sunday on the last day back to Friday.
-            let nearest = match weekday(day) {
-                7 if day == 1 => 3,
-                7 => day - 1,
-                1 if day == length => day - 2,
-                1 => day + 1,
-                _ => day,
-            };
-            by_month |= 1 << nearest;
         }
         let mut by_week = 0u64;
         for bit in bits(self.weekdays) {
             let day = if bit >= LAST_OF_WEEKDAY {
-                let target = bit - LAST_OF_WEEKDAY + 1;
-                // Step back from the last day by the number of days from
-                // `target` to that day's weekday, 0 to 6. The `+ 7` keeps
-                // the unsigned subtraction from going below 0.
-                length - (weekday(length) + 7 - target) % 7
+                Some(month.last(bit - LAST_OF_WEEKDAY + 1))
             } else {
                 // The inverse of `add_nth`'s bit layout, back to counting
                 // from 1.
-                let (nth, target) = (bit / 7 + 1, bit % 7 + 1);
-                // The first `target` is 0 to 6 days after the 1st, as many
-                // days as from the 1st's weekday to `target` (`+ 7` keeps
-                // the subtraction unsigned). Each later one is a week on.
-                let first = 1 + (target + 7 - first_weekday) % 7;
-                first + 7 * (nth - 1)
+                let (nth, weekday) = (bit / 7 + 1, bit % 7 + 1);
+                month.nth(weekday, nth)
             };
             // A fifth occurrence can fall past the end of a short month.
-            if day <= length {
+            if let Some(day) = day {
                 by_week |= 1 << day;
             }
         }
@@ -139,9 +119,8 @@ mod tests {
     }
 
     fn resolve(month_days: MonthDays, month: Date) -> (Vec<i8>, Vec<i8>) {
-        let first = month.first_of_month();
-        let first_weekday = first.weekday().to_sunday_one_offset() as Ordinal;
-        let (by_month, by_week) = month_days.days(month.days_in_month() as Ordinal, first_weekday);
+        let shape = MonthShape::of(month.year() as Ordinal, month.month() as Ordinal);
+        let (by_month, by_week) = month_days.days(shape);
         (days_of(by_month), days_of(by_week))
     }
 
