@@ -214,6 +214,8 @@ impl ScheduleFields {
                 );
                 let matching_days;
                 let (month_candidates, all_match) = if MONTH_DAYS {
+                    // One 64-bit word starting at 0, since bit `n` of
+                    // `matching_days` is day `n` and days run to 31.
                     matching_days =
                         OrdinalSet::<1, 0>::from_words([self.matching_days(year, month)]);
                     (Ordinals::Bits(matching_days.bits()), true)
@@ -472,6 +474,8 @@ impl ScheduleFields {
         let (by_month_extra, by_week_extra) = self.month_days.days(length, first_weekday);
         let mut days = 0;
         for day in 1..=length {
+            // As in `MonthDays::days`: count weekdays from 0 to wrap with
+            // `% 7`, then from 1 again.
             let weekday = (first_weekday + day - 2) % 7 + 1;
             let by_month = self.days_of_month.includes(day) || by_month_extra & (1 << day) != 0;
             let by_week = self.days_of_week.includes(weekday) || by_week_extra & (1 << day) != 0;

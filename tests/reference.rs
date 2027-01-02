@@ -221,6 +221,7 @@ fn is_day_of_month(item: &str, day: Date) -> bool {
 /// Whether `day` is the day that `item`, such as `5L` or `5#3`, stands for in
 /// its month. Days of the week are numbered from Sunday as 0.
 fn is_day_of_week(item: &str, day: Date) -> bool {
+    // `% 7` reads 7 as Sunday, like 0.
     let weekday =
         |number: &str| Weekday::from_sunday_zero_offset(number.parse::<i8>().unwrap() % 7).unwrap();
     let nth = match item.strip_suffix('L') {
@@ -446,6 +447,8 @@ fn check_random_schedules(day_matching: DayMatching, month_days: bool, seed: u64
         }
     }
     // Guard against a generator change that silently skips most expressions.
+    // Each expression that parses gives 3 start points, so this requires
+    // three quarters of them (3 * 3 / 4) to parse.
     assert!(
         checked > expressions * 9 / 4,
         "only {checked} start points were checked"

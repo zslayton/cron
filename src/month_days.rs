@@ -8,16 +8,22 @@ use crate::ordinal::Ordinal;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct MonthDays {
     /// Bit `n` for `L-n`, so bit 0 for `L`.
+    // `n` is at most 30, so the bits fit in a u32.
     before_last: u32,
     /// Bit `n` for `nW`, and bit 0 for `LW`, the weekday nearest the last
     /// day.
+    // `n` is at most 31, so the bits fit in a u32.
     nearest_weekday: u32,
     /// Bit `7 * (nth - 1) + (weekday - 1)` for `weekday#nth`, in bits 0 to
     /// 34, and bit `35 + (weekday - 1)` for `weekdayL`.
     weekdays: u64,
 }
 
-const LAST_OF_WEEKDAY: u32 = 35;
+/// The first bit of [`MonthDays::weekdays`] for `weekdayL`. The bits below
+/// it are for `weekday#nth`: one for each of the 7 days of the week in each
+/// of the at most 5 weeks a day can occur in a month.
+// 35 + 7 = 42 bits in all, so they fit in a u64.
+const LAST_OF_WEEKDAY: u32 = 7 * 5;
 
 impl MonthDays {
     /// Whether there are no such days.
@@ -44,6 +50,7 @@ impl MonthDays {
 
     /// Adds the `nth` `weekday` of the month, for `nth` from 1 to 5.
     pub(crate) fn add_nth(&mut self, weekday: Ordinal, nth: Ordinal) {
+        // Seven bits per week, one per day of the week, both counted from 0.
         self.weekdays |= 1 << (7 * (nth - 1) + weekday - 1);
     }
 
@@ -51,9 +58,14 @@ impl MonthDays {
     /// is `first_weekday`: those from the day-of-month field, then those from
     /// the day-of-week field, each with bit `n` for day `n`.
     pub(crate) fn days(&self, length: Ordinal, first_weekday: Ordinal) -> (u64, u64) {
+        // Day `day` is `day - 1` days after the 1st. Counting weekdays from 0
+        // (`first_weekday - 1`) makes the wrap a plain `% 7`, and the `+ 1`
+        // counts from 1 again. Together the two `- 1`s make the `- 2`.
         let weekday = |day: Ordinal| (first_weekday + day - 2) % 7 + 1;
         let mut by_month = 0u64;
         for days in bits(u64::from(self.before_last)) {
+            // `L-n` is `n` days before the last day, which is day `length`.
+            // A month of 28 days has no `L-28`, since it would be day 0.
             if days < length {
                 by_month |= 1 << (length - days);
             }
@@ -79,12 +91,21 @@ impl MonthDays {
         for bit in bits(self.weekdays) {
             let day = if bit >= LAST_OF_WEEKDAY {
                 let target = bit - LAST_OF_WEEKDAY + 1;
+                // Step back from the last day by the number of days from
+                // `target` to that day's weekday, 0 to 6. The `+ 7` keeps
+                // the unsigned subtraction from going below 0.
                 length - (weekday(length) + 7 - target) % 7
             } else {
+                // The inverse of `add_nth`'s bit layout, back to counting
+                // from 1.
                 let (nth, target) = (bit / 7 + 1, bit % 7 + 1);
+                // The first `target` is 0 to 6 days after the 1st, as many
+                // days as from the 1st's weekday to `target` (`+ 7` keeps
+                // the subtraction unsigned). Each later one is a week on.
                 let first = 1 + (target + 7 - first_weekday) % 7;
                 first + 7 * (nth - 1)
             };
+            // A fifth occurrence can fall past the end of a short month.
             if day <= length {
                 by_week |= 1 << day;
             }
@@ -100,6 +121,8 @@ fn bits(mut word: u64) -> impl Iterator<Item = Ordinal> {
             return None;
         }
         let index = word.trailing_zeros();
+        // Subtracting 1 clears the lowest set bit and sets the bits below
+        // it, which were clear; the `&` then clears those again.
         word &= word - 1;
         Some(index)
     })

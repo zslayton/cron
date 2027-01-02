@@ -223,6 +223,8 @@ fn add_day_of_week(
     // Days of the week are stored with Sunday as 1.
     let weekday = match (weekday, dialect.weekday_numbering()) {
         (Weekday::Name(name), _) => DaysOfWeek::ordinal_from_name(name)?,
+        // `% 7` makes Sunday 0 whether written as 0 or 7, and `+ 1` moves
+        // every day up one, to Sunday as 1.
         (Weekday::Number(number @ 0..=7), WeekdayNumbering::SundayIsZero) => number % 7 + 1,
         (Weekday::Number(number @ 1..=7), WeekdayNumbering::SundayIsOne) => *number,
         (Weekday::Number(_), WeekdayNumbering::SundayIsZero) => {
