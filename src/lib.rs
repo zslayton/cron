@@ -55,6 +55,7 @@
 pub mod error;
 
 mod calendar;
+mod day_set;
 mod dialect;
 mod fire_times;
 mod month_days;
@@ -68,6 +69,7 @@ mod specifier;
 mod time_unit;
 mod weekday_set;
 
+pub use crate::day_set::{DaySet, DaySetIter};
 pub use crate::dialect::{
     ClockChangeScope, DayMatching, Dialect, Presence, RepeatedTimes, SkippedTimes, WeekdayNumbering,
 };
