@@ -128,6 +128,67 @@ fn shortcuts_and_their_synonyms() {
 }
 
 #[test]
+fn shortcuts_read_as_the_expressions_they_stand_for() {
+    let shortcuts = [
+        ("@yearly", "0 0 1 1 *"),
+        ("@annually", "0 0 1 1 *"),
+        ("@monthly", "0 0 1 * *"),
+        ("@weekly", "0 0 * * sun"),
+        ("@daily", "0 0 * * *"),
+        ("@midnight", "0 0 * * *"),
+        ("@hourly", "0 * * * *"),
+    ];
+    // Comparing the fields also compares the rules for clock changes, which
+    // depend on whether a schedule is for fixed times of day: `@hourly`
+    // isn't, and the others are.
+    for (dialect, seconds) in [
+        (Dialect::default(), ""),
+        (Dialect::crontab(), ""),
+        (Dialect::builder().seconds(Required).build(), "0 "),
+        (
+            Dialect::builder()
+                .seconds(Required)
+                .weekday_numbering(WeekdayNumbering::SundayIsOne)
+                .build(),
+            "0 ",
+        ),
+    ] {
+        for (shortcut, expansion) in shortcuts {
+            let expansion = format!("{seconds}{expansion}");
+            let parsed = dialect.parse(shortcut).unwrap();
+            assert!(
+                parsed.timeunitspec_eq(&dialect.parse(&expansion).unwrap()),
+                "{shortcut} and {expansion} with {dialect:?}"
+            );
+            assert_eq!(parsed.source(), shortcut);
+        }
+    }
+    // Sunday, whatever the numbering.
+    let sunday_one = Dialect::builder()
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build();
+    assert!(sunday_one
+        .parse("@weekly")
+        .unwrap()
+        .timeunitspec_eq(&Schedule::from_str("0 0 * * 0").unwrap()));
+}
+
+#[test]
+fn shortcuts_are_written_exactly() {
+    for expression in [" @daily", "@daily\t", "\n @daily \r\n"] {
+        assert!(Schedule::from_str(expression).is_ok(), "{expression:?}");
+    }
+    for expression in ["@Daily", "@DAILY", "@dailyBla", "@ daily", "@"] {
+        assert!(Schedule::from_str(expression).is_err(), "{expression:?}");
+    }
+    assert_eq!(
+        Schedule::from_str("@fortnightly").unwrap_err().to_string(),
+        "'@fortnightly' is not a shortcut; the shortcuts are @yearly, @annually, @monthly, \
+         @weekly, @daily, @midnight and @hourly"
+    );
+}
+
+#[test]
 fn reboot_is_not_a_schedule() {
     let error = Schedule::from_str("@reboot").unwrap_err();
     assert_eq!(

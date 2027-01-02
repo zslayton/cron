@@ -320,6 +320,14 @@ impl Dialect {
             .build()
     }
 
+    pub(crate) fn seconds(&self) -> Presence {
+        self.seconds
+    }
+
+    pub(crate) fn years(&self) -> Presence {
+        self.years
+    }
+
     pub(crate) fn weekday_numbering(&self) -> WeekdayNumbering {
         self.weekday_numbering
     }
