@@ -131,6 +131,18 @@ fn bench_sparse(c: &mut Criterion) {
     group.bench_function("friday_or_13th_forward", |b| {
         b.iter(|| friday_or_13th.after(black_box(&start)).take(COUNT).last())
     });
+    // Days that depend on the month, worked out for each month visited.
+    for (name, expression) in [
+        ("last_day", "0 0 L * *"),
+        ("last_friday", "0 0 * * 5L"),
+        ("nearest_weekday", "0 0 15W * *"),
+    ] {
+        let schedule = Schedule::from_str(expression).unwrap();
+        let start = utc(1980, 1, 1);
+        group.bench_function(format!("{name}_forward"), |b| {
+            b.iter(|| schedule.after(black_box(&start)).take(COUNT).last())
+        });
+    }
     group.throughput(Throughput::Elements(1));
     let far_future = schedule("0 0 0 1 1 * 2099");
     let start = utc(1970, 1, 1);

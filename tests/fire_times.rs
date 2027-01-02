@@ -303,3 +303,34 @@ fn includes_agrees_with_the_search_around_clock_changes() {
         }
     }
 }
+
+#[test]
+fn includes_agrees_with_the_search_for_days_that_depend_on_the_month() {
+    for expression in [
+        "0 12 L * *",
+        "0 12 L-3,15W * *",
+        "0 12 LW * *",
+        "0 12 * * 5L,1#2",
+        "0 12 13 * 5#5",
+    ] {
+        let schedule = common::schedule(expression);
+        let start = utc("2024-01-01T00:00:00");
+        let end = utc("2025-01-01T00:00:00");
+        let fire_times: Vec<_> = schedule.fire_times(&start..&end).collect();
+        assert!(!fire_times.is_empty(), "{expression:?}");
+        // Noon on every day of 2024, and a time that is never a fire time.
+        let mut day = start.clone();
+        while day < end {
+            let noon = day.checked_add(SignedDuration::from_hours(12)).unwrap();
+            assert_eq!(
+                schedule.includes(&noon),
+                fire_times.contains(&noon),
+                "{expression:?} at {}",
+                rfc3339(&noon)
+            );
+            let later = noon.checked_add(SignedDuration::from_hours(1)).unwrap();
+            assert!(!schedule.includes(&later), "{expression:?}");
+            day = day.checked_add(SignedDuration::from_hours(24)).unwrap();
+        }
+    }
+}

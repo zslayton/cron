@@ -102,7 +102,20 @@ pub enum ClockChangeScope {
 /// (minutes, hours, day of month, month and day of week), with Sunday as 0
 /// or 7. [`Schedule`]'s [`FromStr`] and [`TryFrom`] implementations use it.
 /// It also accepts syntax from other dialects whose meaning is unambiguous,
-/// such as `?` and full day names.
+/// such as `?`, full day names, and Quartz's days that depend on the month:
+///
+/// | Field | Syntax | Means |
+/// |---|---|---|
+/// | Day of month | `L` | The last day of the month |
+/// | Day of month | `L-3` | Three days before the last day |
+/// | Day of month | `15W` | The weekday (Monday to Friday) nearest the 15th, in the same month |
+/// | Day of month | `LW` | The last weekday of the month |
+/// | Day of week | `5L` or `FRIL` | The last Friday of the month |
+/// | Day of week | `5#3` or `FRI#3` | The third Friday of the month |
+///
+/// These combine with other days in a list, as in `1,L`. With
+/// [`DayMatching::Either`], a day matching either day field matches, so
+/// `0 0 13 * 5L` runs on the 13th and on the last Friday of each month.
 ///
 /// [`Dialect::crontab`] and [`Dialect::quartz`] follow those implementations
 /// exactly, and reject syntax they don't accept. [`Dialect::builder`] starts
@@ -220,8 +233,9 @@ impl Dialect {
     /// `jan`.
     ///
     /// Unlike [`Dialect::default`], this dialect rejects syntax that a
-    /// crontab doesn't accept: `?`, full names such as `monday`, and a step
-    /// after a single value, as in `5/10`. As in a crontab, a day matching
+    /// crontab doesn't accept: `?`, full names such as `monday`, a step
+    /// after a single value, as in `5/10`, and days that depend on the
+    /// month, such as `L` and `5#3`. As in a crontab, a day matching
     /// either day field matches when both restrict the days (see
     /// [`DayMatching::Either`]). It accepts the shortcuts
     /// `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`
@@ -245,8 +259,11 @@ impl Dialect {
     ///
     /// Quartz requires `?` in exactly one of the day-of-month and
     /// day-of-week fields, as in `0 0 12 * * ?` or `0 0 12 ? * MON-FRI`, and
-    /// accepts no shortcuts such as `@daily`. Quartz's `L`, `W` and `#` are
-    /// not supported yet.
+    /// accepts no shortcuts such as `@daily`. It reads the days that depend
+    /// on the month as the default does, with Sunday as 1 in the day-of-week
+    /// field (`6L` is the last Friday), and accepts each only on its own in
+    /// its field, as Quartz does. In the day-of-week field, `L` on its own
+    /// means Saturday, the last day of Quartz's week.
     ///
     /// When clocks change, schedules behave as in Quartz: a fire time the
     /// clocks skip over doesn't happen, and a fire time whose local time

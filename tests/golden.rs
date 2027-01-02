@@ -589,6 +589,65 @@ const CASES: &[Case] = &[
         "Australia/Lord_Howe",
         "2022-10-01T12:00:00+10:30",
     ),
+    // ---- Days that depend on the month ----
+
+    // The last day of February, across leap years.
+    case(
+        "last_day_of_february",
+        "0 0 12 L 2 *",
+        "UTC",
+        "2023-01-01T00:00:00Z",
+    ),
+    // Two days before the last day of each month.
+    case(
+        "two_days_before_the_last",
+        "0 12 L-2 * *",
+        "UTC",
+        "2024-01-15T00:00:00Z",
+    ),
+    // The weekday nearest the 1st and the last weekday stay in their month:
+    // 2024-06-01 is a Saturday, so 1W is Monday the 3rd, and 2024-06-30 is a
+    // Sunday, so LW is Friday the 28th.
+    case_n(
+        "nearest_weekdays_at_the_edges_of_a_month",
+        "0 12 1W,LW * *",
+        "UTC",
+        "2024-05-15T00:00:00Z",
+        8,
+    ),
+    // A fifth Friday happens in only some months.
+    case_n(
+        "fifth_friday",
+        "0 12 * * 5#5",
+        "UTC",
+        "2024-01-01T00:00:00Z",
+        8,
+    ),
+    // The last Sunday of March is when clocks go forward in Paris, so 02:30
+    // on that day is always skipped, and fires at 03:00.
+    case(
+        "paris_last_sunday_of_march_in_gap",
+        "30 2 * 3 0L",
+        "Europe/Paris",
+        "2021-01-01T00:00:00+01:00",
+    ),
+    // The last Sunday of October is when they go back, so 02:30 happens
+    // twice, and fires the first time.
+    case(
+        "paris_last_sunday_of_october_in_repeated_hour",
+        "30 2 * 10 0L",
+        "Europe/Paris",
+        "2021-01-01T00:00:00+01:00",
+    ),
+    // Both day fields restrict the days, so either can match: the 13th, or
+    // the last Friday.
+    case_n(
+        "either_day_field_with_a_last_weekday",
+        "0 12 13 * 5L",
+        "UTC",
+        "2024-01-01T00:00:00Z",
+        8,
+    ),
     // ---- Combining the day-of-month and day-of-week fields ----
 
     // With both day fields restricted, a day that matches either fires:

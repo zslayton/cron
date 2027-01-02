@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::dialect::ClockChanges;
 use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
+use crate::month_days::MonthDays;
 use crate::ordinal::*;
 use crate::search::Direction;
 use crate::time_unit::*;
@@ -159,6 +160,8 @@ impl Schedule {
     /// the month, those that fall on a day of the week in
     /// [`Schedule::days_of_week`].
     ///
+    /// Days that depend on the month, such as `L` or `15W`, aren't included.
+    ///
     /// [`DayMatching::Either`]: crate::DayMatching::Either
     pub fn days_of_month(&self) -> &impl TimeUnitSpec {
         &self.fields.days_of_month
@@ -170,6 +173,9 @@ impl Schedule {
     /// When a day matching either day field matches (see
     /// [`DayMatching::Either`]), the schedule can also fire on other days of
     /// the week, on the days of the month in [`Schedule::days_of_month`].
+    ///
+    /// Days that depend on the month, such as `5L` or `5#3`, aren't
+    /// included.
     ///
     /// [`DayMatching::Either`]: crate::DayMatching::Either
     /// [`Weekday`]: jiff::civil::Weekday
@@ -239,6 +245,9 @@ pub struct ScheduleFields {
     pub(crate) either_day_field: bool,
     /// How the schedule handles clock changes.
     pub(crate) clock_changes: ClockChanges,
+    /// Days in the day fields that depend on the month, such as `L` or
+    /// `5#3`. The two fields above hold only the other days.
+    pub(crate) month_days: MonthDays,
 }
 
 impl ScheduleFields {
@@ -273,6 +282,7 @@ impl ScheduleFields {
             seconds,
             either_day_field: false,
             clock_changes: ClockChanges::EVERY_INSTANT,
+            month_days: MonthDays::default(),
         }
     }
 }
@@ -286,10 +296,11 @@ mod test {
     fn schedule_is_small_and_needs_no_allocation_to_clone() {
         // Six fields of one `u64` each, the years (a pointer to the shared
         // named years, or null for every year), the flag for combining the
-        // day fields (padded to a word), and the shared source (a pointer
-        // and a length).
-        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8 + 8);
-        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 8 + 16);
+        // day fields and the rules for clock changes (padded to a word), the
+        // days that depend on the month (two words), and the shared source
+        // (a pointer and a length).
+        assert_eq!(std::mem::size_of::<ScheduleFields>(), 6 * 8 + 8 + 8 + 16);
+        assert_eq!(std::mem::size_of::<Schedule>(), 6 * 8 + 8 + 8 + 16 + 16);
         let schedule = Dialect::default().parse("30 9 * * Mon-Fri").unwrap();
         let clone = schedule.clone();
         assert!(Arc::ptr_eq(&schedule.source, &clone.source));

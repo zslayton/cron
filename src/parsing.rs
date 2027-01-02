@@ -1,9 +1,10 @@
-use winnow::ascii::{alpha1, digit1, multispace0, multispace1};
+use winnow::ascii::{alpha1, digit1, multispace0, multispace1, Caseless};
 use winnow::combinator::{
     alt, delimited, eof, fail, preceded, repeat_till, separated, separated_pair,
 };
 use winnow::error::{ContextError, StrContext, StrContextValue};
 use winnow::prelude::*;
+use winnow::token::take_while;
 
 use std::borrow::Cow;
 use std::convert::TryFrom;
@@ -11,6 +12,7 @@ use std::str::{self, FromStr};
 
 use crate::dialect::{DayMatching, Dialect, Layout, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
+use crate::month_days::MonthDays;
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
 use crate::time_unit::*;
@@ -112,13 +114,24 @@ fn read_fields(dialect: &Dialect, expression: &str) -> Result<(ScheduleFields, b
     };
     let minutes = Minutes::from_field(next())?;
     let hours = Hours::from_field(next())?;
-    let days_of_month = DaysOfMonth::from_field(next())?;
+    let mut month_days = MonthDays::default();
+    let (day_of_month_field, days) = take_month_days(next());
+    for day in days {
+        add_day_of_month(&mut month_days, day)?;
+    }
+    let days_of_month = DaysOfMonth::from_field(day_of_month_field)?;
     let months = Months::from_field(next())?;
+    let (mut day_of_week_field, days) = take_month_days(next());
+    for day in days {
+        if let Some(saturday) = add_day_of_week(&mut month_days, day, dialect)? {
+            day_of_week_field.specifiers.push(saturday);
+        }
+    }
     let days_of_week = match dialect.weekday_numbering() {
         WeekdayNumbering::SundayIsZero => {
-            DaysOfWeekSundayZero::from_field(next())?.into_days_of_week()
+            DaysOfWeekSundayZero::from_field(day_of_week_field)?.into_days_of_week()
         }
-        WeekdayNumbering::SundayIsOne => DaysOfWeek::from_field(next())?,
+        WeekdayNumbering::SundayIsOne => DaysOfWeek::from_field(day_of_week_field)?,
     };
     let years = if layout.years {
         Years::from_field(next())?
@@ -135,7 +148,109 @@ fn read_fields(dialect: &Dialect, expression: &str) -> Result<(ScheduleFields, b
         years,
     );
     schedule_fields.either_day_field = either_day_field;
+    schedule_fields.month_days = month_days;
     Ok((schedule_fields, fixed_times))
+}
+
+/// Takes the days that depend on the month, such as `L`, out of a day field,
+/// leaving its other values.
+fn take_month_days(field: Field) -> (Field, Vec<MonthDay>) {
+    let mut days = Vec::new();
+    let mut specifiers = Vec::new();
+    for specifier in field.specifiers {
+        match specifier {
+            RootSpecifier::MonthDay(day) => days.push(day),
+            other => specifiers.push(other),
+        }
+    }
+    (Field { specifiers }, days)
+}
+
+fn expression_error<T>(message: String) -> Result<T, Error> {
+    Err(ErrorKind::Expression(message).into())
+}
+
+/// Adds a day from the day-of-month field.
+fn add_day_of_month(month_days: &mut MonthDays, day: MonthDay) -> Result<(), Error> {
+    match day {
+        MonthDay::Last => month_days.add_before_last(0),
+        MonthDay::BeforeLast(days @ 0..=30) => month_days.add_before_last(days),
+        MonthDay::BeforeLast(days) => {
+            return expression_error(format!(
+                "'L-{days}' must count at most 30 days back from the last day of the month"
+            ))
+        }
+        MonthDay::LastWeekday => month_days.add_nearest_weekday(0),
+        MonthDay::NearestWeekday(day @ 1..=31) => month_days.add_nearest_weekday(day),
+        MonthDay::NearestWeekday(day) => {
+            return expression_error(format!("'{day}W' must name a day from 1 to 31"))
+        }
+        MonthDay::LastOf(_) | MonthDay::Nth(..) => {
+            return expression_error(format!("'{}' belongs in the day-of-week field", day.text()))
+        }
+    }
+    Ok(())
+}
+
+/// Adds a day from the day-of-week field. Returns the specifier to read in
+/// its place when the day is a plain day of the week: Saturday, for `L` on
+/// its own in Quartz.
+fn add_day_of_week(
+    month_days: &mut MonthDays,
+    day: MonthDay,
+    dialect: &Dialect,
+) -> Result<Option<RootSpecifier>, Error> {
+    let (weekday, nth) = match &day {
+        MonthDay::Last if dialect.strictness() == Strictness::Quartz => {
+            return Ok(Some(RootSpecifier::NamedPoint("sat".to_string())))
+        }
+        MonthDay::Last => {
+            return expression_error(
+                "the day-of-week field accepts 'L' only after a day, as in '5L' for the \
+                 last Friday of the month"
+                    .to_string(),
+            )
+        }
+        MonthDay::LastOf(weekday) => (weekday, None),
+        MonthDay::Nth(weekday, nth) => (weekday, Some(*nth)),
+        MonthDay::BeforeLast(_) | MonthDay::LastWeekday | MonthDay::NearestWeekday(_) => {
+            return expression_error(format!(
+                "'{}' belongs in the day-of-month field",
+                day.text()
+            ))
+        }
+    };
+    // Days of the week are stored with Sunday as 1.
+    let weekday = match (weekday, dialect.weekday_numbering()) {
+        (Weekday::Name(name), _) => DaysOfWeek::ordinal_from_name(name)?,
+        // `% 7` makes Sunday 0 whether written as 0 or 7, and `+ 1` moves
+        // every day up one, to Sunday as 1.
+        (Weekday::Number(number @ 0..=7), WeekdayNumbering::SundayIsZero) => number % 7 + 1,
+        (Weekday::Number(number @ 1..=7), WeekdayNumbering::SundayIsOne) => *number,
+        (Weekday::Number(_), WeekdayNumbering::SundayIsZero) => {
+            return expression_error(format!(
+                "'{}' must name a day of the week from 0 to 7",
+                day.text()
+            ))
+        }
+        (Weekday::Number(_), WeekdayNumbering::SundayIsOne) => {
+            return expression_error(format!(
+                "'{}' must name a day of the week from 1 to 7",
+                day.text()
+            ))
+        }
+    };
+    match nth {
+        None => month_days.add_last_of(weekday),
+        Some(nth @ 1..=5) => month_days.add_nth(weekday, nth),
+        Some(_) => {
+            return expression_error(format!(
+                "'{}' must count from 1 to 5, since a month has at most five of each day",
+                day.text()
+            ))
+        }
+    }
+    Ok(None)
 }
 
 /// Rejects syntax that the implementation a strict dialect follows doesn't
@@ -171,6 +286,19 @@ fn check_strict_syntax(
                          use a range, as in '5-59/10'"
                             .to_string(),
                     );
+                }
+                RootSpecifier::MonthDay(day) if strictness == Strictness::Crontab => {
+                    return error(format!(
+                        "a crontab does not accept '{}': cronie has no days that depend on \
+                         the month",
+                        day.text()
+                    ));
+                }
+                RootSpecifier::MonthDay(day) if field.specifiers.len() > 1 => {
+                    return error(format!(
+                        "Quartz accepts '{}' only on its own in a field",
+                        day.text()
+                    ));
                 }
                 _ if root_specifier.has_any() && strictness == Strictness::Crontab => {
                     return error("a crontab does not accept '?'; use '*'".to_string());
@@ -327,7 +455,34 @@ fn specifier(i: &mut &str) -> winnow::Result<Specifier> {
 }
 
 fn root_specifier(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    alt((period, specifier.map(RootSpecifier::from), named_point)).parse_next(i)
+    alt((
+        month_day.map(RootSpecifier::MonthDay),
+        period,
+        specifier.map(RootSpecifier::from),
+        named_point,
+    ))
+    .parse_next(i)
+}
+
+/// A day that depends on the month: `L`, `L-3`, `LW`, `15W`, `5L`, `FRIL`,
+/// `5#3` or `FRI#3`. `L` and `W` can be lowercase, as in Quartz, which reads
+/// expressions in uppercase.
+fn month_day(i: &mut &str) -> winnow::Result<MonthDay> {
+    // A weekday name followed by `L` is three letters, as in Quartz, so that
+    // a name such as `jul` is never read as `ju` and `L`.
+    let three_letters = take_while(3, |c: char| c.is_ascii_alphabetic());
+    alt((
+        (Caseless("L-"), ordinal).map(|(_, days)| MonthDay::BeforeLast(days)),
+        Caseless("LW").map(|_| MonthDay::LastWeekday),
+        Caseless("L").map(|_| MonthDay::Last),
+        (ordinal, Caseless("W")).map(|(day, _)| MonthDay::NearestWeekday(day)),
+        (ordinal, Caseless("L")).map(|(day, _)| MonthDay::LastOf(Weekday::Number(day))),
+        (ordinal, "#", ordinal).map(|(day, _, nth)| MonthDay::Nth(Weekday::Number(day), nth)),
+        (three_letters, Caseless("L"))
+            .map(|(name, _): (&str, _)| MonthDay::LastOf(Weekday::Name(name.to_owned()))),
+        (name, "#", ordinal).map(|(name, _, nth)| MonthDay::Nth(Weekday::Name(name), nth)),
+    ))
+    .parse_next(i)
 }
 
 fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {

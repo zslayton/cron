@@ -2,11 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- The day fields accept Quartz's days that depend on the month ([#188]):
+  `L` (the last day of the month), `L-3` (three days before it), `15W` (the
+  weekday nearest the 15th), `LW` (the last weekday), `5L` (the last Friday)
+  and `5#3` (the third Friday). `Dialect::default()` and `Dialect::quartz()`
+  accept them, and `Dialect::crontab()` rejects them, as cronie does. This
+  closes [#114].
+
 ### Fixed
 
 - A range can have a number at one end and a name at the other, as in
-  `1-fri` or `jan-6`, as cronie reads it. Such ranges were rejected.
+  `1-fri` or `jan-6`, as cronie reads it ([#187]). Such ranges were rejected.
   `Dialect::quartz()` still rejects them, as Quartz does.
+
+[#114]: https://github.com/zslayton/cron/issues/114
+[#187]: https://github.com/zslayton/cron/pull/187
+[#188]: https://github.com/zslayton/cron/pull/188
 
 ## 0.20.0
 
