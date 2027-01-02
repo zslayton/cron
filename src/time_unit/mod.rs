@@ -1,18 +1,21 @@
-mod days_of_month;
+mod bit_field;
 mod days_of_week;
-mod hours;
-mod minutes;
 mod months;
-mod seconds;
 mod years;
 
-pub use self::days_of_month::DaysOfMonth;
-pub use self::days_of_week::{DaysOfWeek, DaysOfWeekSundayZero};
-pub use self::hours::Hours;
-pub use self::minutes::Minutes;
-pub use self::months::Months;
-pub use self::seconds::Seconds;
+pub use self::bit_field::{BitField, FieldKind};
 pub use self::years::Years;
+
+pub type Seconds = BitField<bit_field::Second>;
+pub type Minutes = BitField<bit_field::Minute>;
+pub type Hours = BitField<bit_field::Hour>;
+pub type DaysOfMonth = BitField<bit_field::DayOfMonth>;
+pub type Months = BitField<months::Month>;
+/// Days of the week, stored with Sunday as 1.
+pub type DaysOfWeek = BitField<days_of_week::DayOfWeek>;
+/// Days of the week as a crontab numbers them, before conversion to
+/// [`DaysOfWeek`].
+pub type DaysOfWeekSundayZero = BitField<days_of_week::DayOfWeekSundayZero>;
 pub(crate) use self::years::{FIRST_YEAR, LAST_YEAR};
 
 use crate::error::*;
@@ -227,13 +230,17 @@ where
     const FIELD: &'static str;
     /// What the field's values are, for error messages, as in "minutes".
     const VALUES: &'static str;
-    fn inclusive_min() -> Ordinal;
-    fn inclusive_max() -> Ordinal;
+    /// The smallest value the field takes.
+    const MIN: Ordinal;
+    /// The largest value the field takes.
+    const MAX: Ordinal;
+    /// Whether the field accepts `?`, which means every value.
+    const ACCEPTS_ANY: bool = false;
     fn ordinals(&self) -> Ordinals<'_>;
 
     /// Whether the field allows every value. See [`TimeUnitSpec::is_all`].
     fn allows_all(&self) -> bool {
-        let max_supported_ordinals = Self::inclusive_max() - Self::inclusive_min() + 1;
+        let max_supported_ordinals = Self::MAX - Self::MIN + 1;
         self.ordinals().len() == max_supported_ordinals
     }
 
@@ -246,16 +253,12 @@ where
         end
     }
 
-    /// Whether the field accepts `?`, which means every value.
-    fn accepts_any() -> bool {
-        false
-    }
     fn from_ordinal(ordinal: Ordinal) -> Self {
         Self::from_ordinals([ordinal])
     }
 
     fn supported_ordinals() -> RangeInclusive<Ordinal> {
-        Self::inclusive_min()..=Self::inclusive_max()
+        Self::MIN..=Self::MAX
     }
 
     fn all() -> Self {
@@ -263,11 +266,7 @@ where
     }
 
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
-        Err(ErrorKind::Expression(format!(
-            "{} accepts only numbers, not names such as '{name}'",
-            Self::FIELD
-        ))
-        .into())
+        Err(bit_field::no_names(Self::FIELD, name))
     }
     /// The ordinal one end of a range stands for, whether it is a number or
     /// a name.
@@ -284,8 +283,8 @@ where
             Err(ErrorKind::Expression(format!(
                 "'{ordinal}' is out of range: {} run from {} to {}",
                 Self::VALUES,
-                Self::inclusive_min(),
-                Self::inclusive_max()
+                Self::MIN,
+                Self::MAX
             ))
             .into())
         }
@@ -317,7 +316,7 @@ where
         use self::Specifier::*;
         match *specifier {
             All => Ok(Self::supported_ordinals()),
-            Any if Self::accepts_any() => Ok(Self::supported_ordinals()),
+            Any if Self::ACCEPTS_ANY => Ok(Self::supported_ordinals()),
             Any => Err(ErrorKind::Expression(format!(
                 "{} does not accept '?'; only the day fields do",
                 Self::FIELD
@@ -341,10 +340,10 @@ where
                 Self::ordinals_from_specifier(specifier)?.collect()
             }
             RootSpecifier::Period(start, step) => {
-                if *step < 1 || *step > Self::inclusive_max() {
+                if *step < 1 || *step > Self::MAX {
                     return Err(ErrorKind::Expression(format!(
                         "the step in '{root_specifier}' must be from 1 to {}",
-                        Self::inclusive_max(),
+                        Self::MAX,
                     ))
                     .into());
                 }
@@ -354,7 +353,7 @@ where
                     // point and terminating inclusively with the inclusive max
                     Specifier::Point(start) => {
                         let start = Self::validate_ordinal(*start)?;
-                        start..=Self::inclusive_max()
+                        start..=Self::MAX
                     }
                     specifier => Self::ordinals_from_specifier(specifier)?,
                 };

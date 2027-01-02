@@ -31,6 +31,8 @@ enum YearStorage {
 }
 
 impl TimeUnitField for Years {
+    const MIN: Ordinal = FIRST_YEAR;
+    const MAX: Ordinal = LAST_YEAR;
     fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
         let set = OrdinalSet::new(ordinals);
         if set.bits().len() == LAST_YEAR - FIRST_YEAR + 1 {
@@ -48,12 +50,6 @@ impl TimeUnitField for Years {
     }
     const FIELD: &'static str = "the year field";
     const VALUES: &'static str = "years";
-    fn inclusive_min() -> Ordinal {
-        FIRST_YEAR
-    }
-    fn inclusive_max() -> Ordinal {
-        LAST_YEAR
-    }
     fn ordinals(&self) -> Ordinals<'_> {
         match &self.storage {
             YearStorage::All => Ordinals::Span(FIRST_YEAR, LAST_YEAR),

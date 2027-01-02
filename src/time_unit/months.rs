@@ -1,6 +1,6 @@
 use crate::error::*;
-use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
-use crate::time_unit::TimeUnitField;
+use crate::ordinal::Ordinal;
+use crate::time_unit::FieldKind;
 use phf::phf_map;
 
 static MONTH_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
@@ -29,30 +29,16 @@ static MONTH_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
     "december" => 12,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Months {
-    ordinals: OrdinalSet<1, 0>,
-}
+/// The month field: 1 to 12, or names such as `jan`.
+pub enum Month {}
 
-impl TimeUnitField for Months {
-    fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self {
-        Months {
-            ordinals: OrdinalSet::new(ordinals),
-        }
-    }
-    fn all() -> Self {
-        Months {
-            ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
-        }
-    }
+impl FieldKind for Month {
+    const MIN: Ordinal = 1;
+    const MAX: Ordinal = 12;
     const FIELD: &'static str = "the month field";
     const VALUES: &'static str = "months";
-    fn inclusive_min() -> Ordinal {
-        1
-    }
-    fn inclusive_max() -> Ordinal {
-        12
-    }
+    const TYPE_NAME: &'static str = "Months";
+
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
         MONTH_MAP
             .get(name.to_lowercase().as_ref())
@@ -63,8 +49,5 @@ impl TimeUnitField for Months {
                 ))
                 .into()
             })
-    }
-    fn ordinals(&self) -> Ordinals<'_> {
-        Ordinals::Bits(self.ordinals.bits())
     }
 }

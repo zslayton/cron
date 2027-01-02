@@ -187,7 +187,7 @@ impl ScheduleFields {
         // When either day field can match, a day outside the day-of-month
         // field may still match by its weekday, so every day is a candidate.
         let candidate_days = if EITHER_DAY_FIELD {
-            Ordinals::Span(DaysOfMonth::inclusive_min(), DaysOfMonth::inclusive_max())
+            Ordinals::Span(DaysOfMonth::MIN, DaysOfMonth::MAX)
         } else {
             self.days_of_month.ordinals()
         };
@@ -196,12 +196,7 @@ impl ScheduleFields {
         for year in direction.walk(self.years.ordinals(), years.0, years.1) {
             let year_at_start = year == start.year as Ordinal;
 
-            let months = direction.window(
-                year_at_start,
-                start.month,
-                Months::inclusive_min(),
-                Months::inclusive_max(),
-            );
+            let months = direction.window(year_at_start, start.month, Months::MIN, Months::MAX);
             for month in direction.walk(self.months.ordinals(), months.0, months.1) {
                 let month_at_start = year_at_start && month == start.month;
 
@@ -210,7 +205,7 @@ impl ScheduleFields {
                 let days = direction.window(
                     month_at_start,
                     start.day,
-                    DaysOfMonth::inclusive_min(),
+                    DaysOfMonth::MIN,
                     days_in_month(month, year),
                 );
                 let matching_days;
@@ -237,20 +232,15 @@ impl ScheduleFields {
                     }
                     let day_at_start = month_at_start && day == start.day;
 
-                    let hours = direction.window(
-                        day_at_start,
-                        start.hour,
-                        Hours::inclusive_min(),
-                        Hours::inclusive_max(),
-                    );
+                    let hours = direction.window(day_at_start, start.hour, Hours::MIN, Hours::MAX);
                     for hour in direction.walk(self.hours.ordinals(), hours.0, hours.1) {
                         let hour_at_start = day_at_start && hour == start.hour;
 
                         let minutes = direction.window(
                             hour_at_start,
                             start.minute,
-                            Minutes::inclusive_min(),
-                            Minutes::inclusive_max(),
+                            Minutes::MIN,
+                            Minutes::MAX,
                         );
                         for minute in direction.walk(self.minutes.ordinals(), minutes.0, minutes.1)
                         {
@@ -259,8 +249,8 @@ impl ScheduleFields {
                             let (lo, hi) = direction.window(
                                 minute_at_start,
                                 start.second,
-                                Seconds::inclusive_min(),
-                                Seconds::inclusive_max(),
+                                Seconds::MIN,
+                                Seconds::MAX,
                             );
                             // An exclusive search skips the starting second
                             // itself. If that empties the window (for example
