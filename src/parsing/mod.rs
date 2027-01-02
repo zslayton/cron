@@ -1,20 +1,32 @@
-use winnow::ascii::{alpha1, digit1, multispace0, multispace1, Caseless};
-use winnow::combinator::{alt, eof, fail, preceded, repeat_till, separated, separated_pair};
-use winnow::error::{ContextError, StrContext, StrContextValue};
+//! Reading a cron expression into a schedule's fields.
+//!
+//! [`grammar`] reads the text into fields of specifiers, without knowing
+//! which field is which. [`check`] rejects what a strict dialect's
+//! implementation doesn't accept. This module then turns each field into
+//! the values it allows, in the layout the dialect gives, and expands the
+//! shortcuts such as `@daily`.
+
+mod check;
+mod grammar;
+
+use winnow::ascii::multispace0;
+use winnow::combinator::{eof, preceded, repeat_till};
 use winnow::prelude::*;
-use winnow::token::take_while;
 
 use std::borrow::Cow;
 use std::convert::TryFrom;
-use std::str::{self, FromStr};
+use std::str::FromStr;
 
 use crate::calendar::weekday_from_sunday_zero;
-use crate::dialect::{DayMatching, Dialect, Layout, Presence, Strictness, WeekdayNumbering};
+use crate::dialect::{DayMatching, Dialect, Presence, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::month_days::MonthDays;
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::specifier::*;
 use crate::time_unit::*;
+
+use self::check::check_strict_syntax;
+use self::grammar::{separate_field, Field};
 
 impl TryFrom<Cow<'_, str>> for Schedule {
     type Error = Error;
@@ -297,125 +309,6 @@ fn add_day_of_week(
     Ok(None)
 }
 
-/// Rejects syntax that the implementation a strict dialect follows doesn't
-/// accept. Lenient dialects accept everything the grammar does.
-fn check_strict_syntax(
-    strictness: Strictness,
-    fields: &[Field],
-    layout: Layout,
-) -> Result<(), Error> {
-    let implementation = match strictness {
-        Strictness::Lenient => return Ok(()),
-        Strictness::Crontab => "a crontab",
-        Strictness::Quartz => "Quartz",
-    };
-    let error = |message: String| Err(ErrorKind::Expression(message).into());
-
-    for field in fields {
-        for root_specifier in &field.specifiers {
-            for name in root_specifier.names() {
-                if name.len() != 3 {
-                    return error(format!(
-                        "{implementation} accepts only three-letter names, such as 'mon' or \
-                         'jan'; found '{name}'"
-                    ));
-                }
-            }
-            match root_specifier {
-                RootSpecifier::Period(Specifier::Point(_), _)
-                    if strictness == Strictness::Crontab =>
-                {
-                    return error(
-                        "a crontab does not accept a step after a single value, as in '5/10'; \
-                         use a range, as in '5-59/10'"
-                            .to_string(),
-                    );
-                }
-                RootSpecifier::MonthDay(day) if strictness == Strictness::Crontab => {
-                    return error(format!(
-                        "a crontab does not accept '{}': cronie has no days that depend on \
-                         the month",
-                        day.text()
-                    ));
-                }
-                RootSpecifier::MonthDay(day) if field.specifiers.len() > 1 => {
-                    return error(format!(
-                        "Quartz accepts '{}' only on its own in a field",
-                        day.text()
-                    ));
-                }
-                _ if root_specifier.has_any() && strictness == Strictness::Crontab => {
-                    return error("a crontab does not accept '?'; use '*'".to_string());
-                }
-                RootSpecifier::Specifier(Specifier::NamedRange(start, end))
-                | RootSpecifier::Period(Specifier::NamedRange(start, end), _)
-                    if root_specifier.mixes_numbers_and_names()
-                        && strictness == Strictness::Quartz =>
-                {
-                    return error(format!(
-                        "Quartz does not accept a range that joins a number and a name, as in \
-                         '{start}-{end}'; use names or numbers at both ends"
-                    ));
-                }
-                _ => {}
-            }
-        }
-    }
-
-    if strictness == Strictness::Quartz {
-        let is_lone_any = |field: &Field| {
-            matches!(
-                field.specifiers.as_slice(),
-                [RootSpecifier::Specifier(Specifier::Any)]
-            )
-        };
-        let any_with_others = fields.iter().any(|field| {
-            !is_lone_any(field) && field.specifiers.iter().any(RootSpecifier::has_any)
-        });
-        if any_with_others {
-            return error("Quartz accepts '?' only on its own in a field".to_string());
-        }
-        // The day-of-month field comes third after any seconds field, and the
-        // day-of-week field fifth.
-        let first = usize::from(layout.seconds);
-        let day_of_month = is_lone_any(&fields[first + 2]);
-        let day_of_week = is_lone_any(&fields[first + 4]);
-        if day_of_month == day_of_week {
-            return error(
-                "Quartz requires '?' in exactly one of the day-of-month and day-of-week \
-                 fields, as in '0 0 12 * * ?' or '0 0 12 ? * MON-FRI'"
-                    .to_string(),
-            );
-        }
-    }
-    Ok(())
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Field {
-    pub specifiers: Vec<RootSpecifier>,
-}
-
-impl Field {
-    /// Whether this field starts with `*` or `?`, even when a step or other
-    /// values follow, as in `*/2` or `*,5`.
-    fn starts_with_star(&self) -> bool {
-        match self.specifiers.first() {
-            Some(RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _)) => {
-                matches!(specifier, Specifier::All | Specifier::Any)
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether this day field restricts the days, for combining the two day
-    /// fields. As in cronie, a field that starts with `*` or `?` doesn't,
-    /// even when a step or other values follow, as in `*/2`.
-    fn restricts_days(&self) -> bool {
-        !self.starts_with_star()
-    }
-}
-
 trait FromField
 where
     Self: Sized,
@@ -443,143 +336,6 @@ where
     }
 }
 
-fn ordinal(i: &mut &str) -> winnow::Result<u32> {
-    digit1.try_map(u32::from_str).parse_next(i)
-}
-
-fn name(i: &mut &str) -> winnow::Result<String> {
-    alpha1.map(ToOwned::to_owned).parse_next(i)
-}
-
-fn point(i: &mut &str) -> winnow::Result<Specifier> {
-    ordinal.map(Specifier::Point).parse_next(i)
-}
-
-fn named_point(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    name.map(RootSpecifier::NamedPoint).parse_next(i)
-}
-
-fn period(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    separated_pair(specifier, "/", ordinal)
-        .map(|(start, step)| RootSpecifier::Period(start, step))
-        .parse_next(i)
-}
-
-fn range(i: &mut &str) -> winnow::Result<Specifier> {
-    separated_pair(ordinal, "-", ordinal)
-        .map(|(start, end)| Specifier::Range(start, end))
-        .parse_next(i)
-}
-
-fn range_end(i: &mut &str) -> winnow::Result<RangeEnd> {
-    alt((ordinal.map(RangeEnd::Ordinal), name.map(RangeEnd::Name))).parse_next(i)
-}
-
-/// A range with a name at one end or both, such as `mon-fri` or `1-fri`.
-/// Two numbers are read by `range`.
-fn named_range(i: &mut &str) -> winnow::Result<Specifier> {
-    separated_pair(range_end, "-", range_end)
-        .verify(|(start, end)| {
-            matches!(start, RangeEnd::Name(_)) || matches!(end, RangeEnd::Name(_))
-        })
-        .map(|(start, end)| Specifier::NamedRange(start, end))
-        .parse_next(i)
-}
-
-fn all(i: &mut &str) -> winnow::Result<Specifier> {
-    "*".map(|_| Specifier::All).parse_next(i)
-}
-
-fn any(i: &mut &str) -> winnow::Result<Specifier> {
-    "?".map(|_| Specifier::Any).parse_next(i)
-}
-
-fn specifier(i: &mut &str) -> winnow::Result<Specifier> {
-    alt((any, all, range, named_range, point)).parse_next(i)
-}
-
-fn root_specifier(i: &mut &str) -> winnow::Result<RootSpecifier> {
-    alt((
-        month_day.map(RootSpecifier::MonthDay),
-        period,
-        specifier.map(RootSpecifier::from),
-        named_point,
-    ))
-    .parse_next(i)
-}
-
-/// A day that depends on the month: `L`, `L-3`, `LW`, `15W`, `5L`, `FRIL`,
-/// `5#3` or `FRI#3`. `L` and `W` can be lowercase, as in Quartz, which reads
-/// expressions in uppercase.
-fn month_day(i: &mut &str) -> winnow::Result<MonthDay> {
-    // A weekday name followed by `L` is three letters, as in Quartz, so that
-    // a name such as `jul` is never read as `ju` and `L`.
-    let three_letters = take_while(3, |c: char| c.is_ascii_alphabetic());
-    alt((
-        (Caseless("L-"), ordinal).map(|(_, days)| MonthDay::BeforeLast(days)),
-        Caseless("LW").map(|_| MonthDay::LastWeekday),
-        Caseless("L").map(|_| MonthDay::Last),
-        (ordinal, Caseless("W")).map(|(day, _)| MonthDay::NearestWeekday(day)),
-        (ordinal, Caseless("L")).map(|(day, _)| MonthDay::LastOf(Weekday::Number(day))),
-        (ordinal, "#", ordinal).map(|(day, _, nth)| MonthDay::Nth(Weekday::Number(day), nth)),
-        (three_letters, Caseless("L"))
-            .map(|(name, _): (&str, _)| MonthDay::LastOf(Weekday::Name(name.to_owned()))),
-        (name, "#", ordinal).map(|(name, _, nth)| MonthDay::Nth(Weekday::Name(name), nth)),
-    ))
-    .parse_next(i)
-}
-
-fn root_specifier_list(i: &mut &str) -> winnow::Result<Vec<RootSpecifier>> {
-    let list = separated(1.., root_specifier, ",");
-    let single_item = root_specifier.map(|spec| vec![spec]);
-    alt((list, single_item)).parse_next(i)
-}
-
-/// One field of an expression. Whether `?` is allowed depends on which field
-/// this turns out to be, so it is checked when the field is converted.
-fn field(i: &mut &str) -> winnow::Result<Field> {
-    let specifiers = root_specifier_list.parse_next(i)?;
-    Ok(Field { specifiers })
-}
-
-/// A field, and the whitespace that ends it unless it ends the expression.
-/// Fields are separated by whitespace and contain none, as in every cron
-/// implementation: `0 12 * *1` is not `0 12 * * 1`, and `MON - FRI` is not
-/// `MON-FRI`.
-fn separate_field(i: &mut &str) -> winnow::Result<Field> {
-    fn continues_after_whitespace(rest: &str) -> bool {
-        let trimmed = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
-        trimmed.len() < rest.len() && trimmed.starts_with(|c: char| c.is_ascii_alphanumeric())
-    }
-
-    let field = field.parse_next(i)?;
-    if i.is_empty() {
-        return Ok(field);
-    }
-    let separated = multispace1::<_, ContextError>.parse_next(i).is_ok();
-    let separator_next = i.starts_with([',', '-', '/']);
-    if separated && !separator_next {
-        return Ok(field);
-    }
-    let problem = if separated {
-        // As in `1 ,15`: whitespace before a separator.
-        "no whitespace inside a field"
-    } else if separator_next && continues_after_whitespace(&i[1..]) {
-        // As in `1, 15`: whitespace after a separator, then a number or
-        // name that would complete it.
-        "no whitespace inside a field"
-    } else if i.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '*' || c == '?') {
-        // As in `*1`: text that could start another field.
-        "whitespace between fields"
-    } else {
-        // Anything else, such as the `-` of an unfinished range, is a
-        // mistake in this field, which the generic error describes better.
-        return fail.parse_next(i);
-    };
-    fail.context(StrContext::Expected(StrContextValue::Description(problem)))
-        .parse_next(i)
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
@@ -588,22 +344,6 @@ mod test {
     /// field first and an optional year field last.
     fn parse_with_seconds(expression: &str) -> Result<ScheduleFields, Error> {
         parse(&Dialect::default_with_seconds(), expression)
-    }
-
-    /// Asserts that `rule` reads each of `accepted` in full, and none of
-    /// `rejected`.
-    #[track_caller]
-    fn assert_rule<O>(
-        mut rule: impl FnMut(&mut &str) -> winnow::Result<O>,
-        accepted: &[&str],
-        rejected: &[&str],
-    ) {
-        for input in accepted {
-            assert!(rule.parse(input).is_ok(), "{input:?} should be accepted");
-        }
-        for input in rejected {
-            assert!(rule.parse(input).is_err(), "{input:?} should be rejected");
-        }
     }
 
     /// Asserts that each of `accepted` parses as a whole expression, and none
@@ -621,51 +361,6 @@ mod test {
                 "{expression:?} should be rejected"
             );
         }
-    }
-
-    #[test]
-    fn points_are_numbers() {
-        assert_rule(point, &["0", "1997"], &["a", "-4", ""]);
-    }
-
-    #[test]
-    fn named_points_are_names() {
-        assert_rule(named_point, &["WED", "jan"], &["8"]);
-    }
-
-    #[test]
-    fn ranges_join_numbers_or_names() {
-        assert_rule(range, &["1-4"], &["-4", "1-", "MON-FRI"]);
-        assert_rule(
-            named_range,
-            &["TUES-THURS", "Jan-Mar", "3-THURS", "Jan-6"],
-            &["1-4", "MON-", "-FRI"],
-        );
-    }
-
-    #[test]
-    fn periods_step_through_a_star_a_range_or_a_starting_point() {
-        assert_rule(
-            period,
-            &[
-                "*/2",
-                "10-20/2",
-                "Mon-Thurs/2",
-                "February-November/2",
-                "1/2",
-                "10/2",
-                // Whether `?` is allowed depends on the field; see
-                // `question_mark_is_only_accepted_in_day_fields`.
-                "?/2",
-            ],
-            // A step after a single name, and a step that is not a number.
-            &["Wed/4", "February/2", "10-12/*"],
-        );
-    }
-
-    #[test]
-    fn fields_are_lists_separated_by_commas() {
-        assert_rule(field, &["1,2", "1-5,58", "*"], &[",1,2", "1,", "1,,2"]);
     }
 
     #[test]
