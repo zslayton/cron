@@ -2,7 +2,6 @@ use crate::error::*;
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
 use phf::phf_map;
-use std::borrow::Cow;
 
 /// Day names with Sunday as 1, as in Quartz. This is also how days of the
 /// week are stored, whatever an expression's numbering.
@@ -25,6 +24,17 @@ static DAY_OF_WEEK_MAP_SUNDAY_ONE: phf::Map<&'static str, Ordinal> = phf_map! {
     "saturday" => 7,
 };
 
+/// The error for `name`, which names no day of the week, in a field
+/// numbered as `T` is.
+fn not_a_day_of_week<T: TimeUnitField>(name: &str) -> Error {
+    ErrorKind::Expression(format!(
+        "'{name}' is not a day of the week; use a number from {} to {} or a name such as 'mon'",
+        T::inclusive_min(),
+        T::inclusive_max()
+    ))
+    .into()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DaysOfWeek {
     ordinals: OrdinalSet<1, 0>,
@@ -44,9 +54,8 @@ impl TimeUnitField for DaysOfWeek {
     fn accepts_any() -> bool {
         true
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Days of Week")
-    }
+    const FIELD: &'static str = "the day-of-week field";
+    const VALUES: &'static str = "days of the week";
     fn inclusive_min() -> Ordinal {
         1
     }
@@ -57,9 +66,7 @@ impl TimeUnitField for DaysOfWeek {
         DAY_OF_WEEK_MAP_SUNDAY_ONE
             .get(name.to_lowercase().as_ref())
             .copied()
-            .ok_or_else(|| {
-                ErrorKind::Expression(format!("'{}' is not a valid day of the week.", name)).into()
-            })
+            .ok_or_else(|| not_a_day_of_week::<Self>(name))
     }
     fn ordinals(&self) -> Ordinals<'_> {
         Ordinals::Bits(self.ordinals.bits())
@@ -125,9 +132,8 @@ impl TimeUnitField for DaysOfWeekSundayZero {
     fn accepts_any() -> bool {
         true
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Days of Week")
-    }
+    const FIELD: &'static str = "the day-of-week field";
+    const VALUES: &'static str = "days of the week";
     fn inclusive_min() -> Ordinal {
         0
     }
@@ -138,9 +144,7 @@ impl TimeUnitField for DaysOfWeekSundayZero {
         DAY_OF_WEEK_MAP_SUNDAY_ZERO
             .get(name.to_lowercase().as_ref())
             .copied()
-            .ok_or_else(|| {
-                ErrorKind::Expression(format!("'{}' is not a valid day of the week.", name)).into()
-            })
+            .ok_or_else(|| not_a_day_of_week::<Self>(name))
     }
     fn ordinals(&self) -> Ordinals<'_> {
         Ordinals::Bits(self.ordinals.bits())

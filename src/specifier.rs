@@ -29,6 +29,20 @@ impl std::fmt::Display for RangeEnd {
     }
 }
 
+/// The specifier as it would be written, for error messages. Numbers are
+/// written without leading zeros.
+impl std::fmt::Display for Specifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Specifier::All => f.write_str("*"),
+            Specifier::Any => f.write_str("?"),
+            Specifier::Point(ordinal) => write!(f, "{ordinal}"),
+            Specifier::Range(start, end) => write!(f, "{start}-{end}"),
+            Specifier::NamedRange(start, end) => write!(f, "{start}-{end}"),
+        }
+    }
+}
+
 // Separating out a root specifier allows for a higher tiered specifier, allowing us to achieve
 // periods with base values that are more advanced than an ordinal:
 // - all: '*/2'
@@ -43,6 +57,18 @@ pub enum RootSpecifier {
     NamedPoint(String),
     /// A day that depends on the month, such as `L` or `5#3`.
     MonthDay(MonthDay),
+}
+
+/// The root specifier as it would be written, for error messages.
+impl std::fmt::Display for RootSpecifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RootSpecifier::Specifier(specifier) => write!(f, "{specifier}"),
+            RootSpecifier::Period(start, step) => write!(f, "{start}/{step}"),
+            RootSpecifier::NamedPoint(name) => f.write_str(name),
+            RootSpecifier::MonthDay(day) => f.write_str(&day.text()),
+        }
+    }
 }
 
 /// A day of the week in a [`MonthDay`], as written: a number in the

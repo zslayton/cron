@@ -1,6 +1,5 @@
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
-use std::borrow::Cow;
 use std::sync::Arc;
 
 /// The first year a schedule can fire in.
@@ -47,9 +46,8 @@ impl TimeUnitField for Years {
             storage: YearStorage::All,
         }
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Years")
-    }
+    const FIELD: &'static str = "the year field";
+    const VALUES: &'static str = "years";
     fn inclusive_min() -> Ordinal {
         FIRST_YEAR
     }

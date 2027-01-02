@@ -1,6 +1,5 @@
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
-use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DaysOfMonth {
@@ -21,9 +20,8 @@ impl TimeUnitField for DaysOfMonth {
     fn accepts_any() -> bool {
         true
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Days of Month")
-    }
+    const FIELD: &'static str = "the day-of-month field";
+    const VALUES: &'static str = "days of the month";
     fn inclusive_min() -> Ordinal {
         1
     }

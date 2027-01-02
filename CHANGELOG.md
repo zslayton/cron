@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Errors about a field's values say what was written and what the field
+  accepts, as in "'60' is out of range: minutes run from 0 to 59" or "the
+  step in '*/61' must be from 1 to 59". Some errors were wrong: `60` in the
+  minute field gave "Minutes must be less than 59", and a step that was too
+  large was described as if it were a value ([#190], [#191]).
+
+[#190]: https://github.com/zslayton/cron/pull/190
+[#191]: https://github.com/zslayton/cron/pull/191
+
 ## 0.21.0
 
 This release adds Quartz's days that depend on the month, such as `L` for

@@ -1,6 +1,5 @@
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
-use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seconds {
@@ -18,9 +17,8 @@ impl TimeUnitField for Seconds {
             ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Seconds")
-    }
+    const FIELD: &'static str = "the seconds field";
+    const VALUES: &'static str = "seconds";
     fn inclusive_min() -> Ordinal {
         0
     }
