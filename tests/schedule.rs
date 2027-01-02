@@ -152,3 +152,73 @@ fn an_expression_that_is_not_valid_syntax_is_an_error() {
     let error = Schedule::try_from("cheesecake 0,30 0,6,12,18 1,15 Jan-Mar *").unwrap_err();
     assert!(!error.to_string().is_empty());
 }
+
+/// The days of each month from 2023 to 2026 on which `schedule` fires, from
+/// its fire times in UTC, where clocks don't change.
+fn fire_days(schedule: &Schedule, year: i16, month: i8) -> Vec<i8> {
+    use jiff::tz::TimeZone;
+    let start = jiff::civil::date(year, month, 1);
+    let end = start.last_of_month().tomorrow().unwrap();
+    let in_utc = |date: jiff::civil::Date| date.to_zoned_datetime(TimeZone::UTC).unwrap();
+    let mut days: Vec<i8> = schedule
+        .fire_times(in_utc(start)..in_utc(end))
+        .map(|fire_time| fire_time.day())
+        .collect();
+    days.dedup();
+    days
+}
+
+#[test]
+fn days_in_agrees_with_the_fire_times() {
+    let both = Dialect::builder().day_matching(DayMatching::Both).build();
+    let mut schedules = Vec::new();
+    for expression in [
+        "0 12 * * *",
+        "0 12 31 * *",
+        "0 12 L * *",
+        "0 12 L-2 2 *",
+        "0 12 LW * *",
+        "0 12 1W,15W * *",
+        "0 12 * * 5L",
+        "0 12 * * 5#3",
+        "0 12 * * 0#5",
+        "0 12 13 * 5",
+        "0 12 1,L * 1#1",
+        "0 12 */2 * 1",
+        "0 0,12 * jun-aug fri",
+    ] {
+        schedules.push(Dialect::default().parse(expression).unwrap());
+        schedules.push(both.parse(expression).unwrap());
+    }
+    schedules.push(Dialect::quartz().parse("0 0 12 L * ? 2025").unwrap());
+    schedules.push(Dialect::quartz().parse("0 0 12 ? 2-3 6L").unwrap());
+    for schedule in &schedules {
+        for year in 2023..=2026 {
+            for month in 1..=12 {
+                let days: Vec<i8> = schedule.days_in(year, month).iter().collect();
+                assert_eq!(
+                    days,
+                    fire_days(schedule, year, month),
+                    "{schedule} in {year}-{month}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn days_in_is_empty_outside_the_calendar() {
+    let daily = schedule("0 0 12 * * *");
+    assert_eq!(daily.days_in(1970, 1).count(), 31);
+    assert_eq!(daily.days_in(3000, 12).count(), 31);
+    for (year, month) in [
+        (1969, 12),
+        (3001, 1),
+        (-1, 1),
+        (2024, 0),
+        (2024, 13),
+        (2024, -1),
+    ] {
+        assert!(daily.days_in(year, month).is_empty(), "{year}-{month}");
+    }
+}

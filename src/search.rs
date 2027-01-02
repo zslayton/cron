@@ -465,9 +465,10 @@ impl Schedule {
 
 impl ScheduleFields {
     /// The days of `month` in `year` that the day fields allow, with bit `n`
-    /// for day `n`. Used for schedules with days that depend on the month,
-    /// such as `L` or `5#3`.
-    fn matching_days(&self, year: Ordinal, month: Ordinal) -> u64 {
+    /// for day `n`. The search uses it for schedules with days that depend
+    /// on the month, such as `L` or `5#3`, and [`Schedule::days_in`] for any
+    /// schedule.
+    pub(crate) fn matching_days(&self, year: Ordinal, month: Ordinal) -> u64 {
         let shape = MonthShape::of(year, month);
         let (by_month_extra, by_week_extra) = self.month_days.days(shape);
         let mut days = 0;

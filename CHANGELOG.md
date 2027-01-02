@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `Schedule::days_in(year, month)` gives the days of a month a schedule fires
+  on, as a `DaySet`. It takes in both day fields, the rule for combining
+  them, and days such as `L` or `5#3`, which `days_of_month()` and
+  `days_of_week()` leave out ([#194]).
+
 ### Changed
 
 - Errors about a field's values say what was written and what the field
@@ -15,6 +22,7 @@
 [#190]: https://github.com/zslayton/cron/pull/190
 [#191]: https://github.com/zslayton/cron/pull/191
 [#192]: https://github.com/zslayton/cron/pull/192
+[#194]: https://github.com/zslayton/cron/pull/194
 
 ## 0.21.0
 

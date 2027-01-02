@@ -4,6 +4,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::ops::RangeBounds;
 use std::sync::Arc;
 
+use crate::day_set::DaySet;
 use crate::dialect::ClockChanges;
 use crate::fire_times::{FireTimes, IntoZonedDateTime, ScheduleIterator};
 use crate::month_days::MonthDays;
@@ -161,6 +162,8 @@ impl Schedule {
     /// [`Schedule::days_of_week`].
     ///
     /// Days that depend on the month, such as `L` or `15W`, aren't included.
+    /// For the days the schedule fires on in a given month, taking all of
+    /// this into account, use [`Schedule::days_in`].
     ///
     /// [`DayMatching::Either`]: crate::DayMatching::Either
     pub fn days_of_month(&self) -> &impl TimeUnitSpec {
@@ -175,12 +178,49 @@ impl Schedule {
     /// the week, on the days of the month in [`Schedule::days_of_month`].
     ///
     /// Days that depend on the month, such as `5L` or `5#3`, aren't
-    /// included.
+    /// included. For the days the schedule fires on in a given month, taking
+    /// all of this into account, use [`Schedule::days_in`].
     ///
     /// [`DayMatching::Either`]: crate::DayMatching::Either
     /// [`Weekday`]: jiff::civil::Weekday
     pub fn days_of_week(&self) -> WeekdaySet {
         WeekdaySet::new(&self.fields.days_of_week)
+    }
+
+    /// The days of `month` (1 to 12) in `year` that this schedule fires on.
+    ///
+    /// This takes in everything that decides the days: the year and month
+    /// fields, both day fields and the rule for combining them (see
+    /// [`DayMatching`]), and days that depend on the month, such as `L`,
+    /// `15W` or `5#3`. The set is empty for a month the schedule doesn't
+    /// fire in, a month outside 1 to 12, or a year outside 1970 to 3000.
+    ///
+    /// Times of day aren't considered. On a day clocks change, a time the
+    /// clocks skip may not fire at all (see [`SkippedTimes`]), so a day in
+    /// the set can still pass without a fire time.
+    ///
+    /// ```
+    /// use cron::Schedule;
+    /// use std::str::FromStr;
+    ///
+    /// // The last weekday of each month, at 17:00.
+    /// let schedule = Schedule::from_str("0 17 LW * *").unwrap();
+    /// // 2024-06-30 is a Sunday, so that's Friday the 28th.
+    /// assert!(schedule.days_in(2024, 6).iter().eq([28]));
+    /// assert!(schedule.days_in(2024, 7).iter().eq([31]));
+    /// ```
+    ///
+    /// [`DayMatching`]: crate::DayMatching
+    /// [`SkippedTimes`]: crate::SkippedTimes
+    pub fn days_in(&self, year: i16, month: i8) -> DaySet {
+        let (Ok(year), Ok(month)) = (Ordinal::try_from(year), Ordinal::try_from(month)) else {
+            return DaySet::from_bits(0);
+        };
+        let in_range = (FIRST_YEAR..=LAST_YEAR).contains(&year) && (1..=12).contains(&month);
+        if !in_range || !self.fields.years.includes(year) || !self.fields.months.includes(month) {
+            return DaySet::from_bits(0);
+        }
+        DaySet::from_bits(self.fields.matching_days(year, month))
     }
 
     /// Returns a [TimeUnitSpec] describing the hours of the day included in this [Schedule].
