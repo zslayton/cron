@@ -506,7 +506,10 @@ fn month_days_out_of_place_or_out_of_range_are_errors() {
         ),
         ("0 12 * * 5#6", "'5#6' must count from 1 to 5"),
         ("0 12 * * 5#0", "'5#0' must count from 1 to 5"),
-        ("0 12 * * MOO#2", "'MOO' is not a valid day of the week"),
+        (
+            "0 12 * * MOO#2",
+            "'MOO' is not a day of the week; use a number from 0 to 7 or a name such as 'mon'",
+        ),
         ("0 12 * * L", "accepts 'L' only after a day"),
         ("0 12 L/2 * *", ""),
     ] {
@@ -514,5 +517,60 @@ fn month_days_out_of_place_or_out_of_range_are_errors() {
             .expect_err(expression)
             .to_string();
         assert!(error.contains(message), "{expression:?}: {error}");
+    }
+}
+
+#[test]
+fn errors_name_the_value_and_what_the_field_accepts() {
+    for (expression, message) in [
+        (
+            "60 * * * *",
+            "'60' is out of range: minutes run from 0 to 59",
+        ),
+        ("* 24 * * *", "'24' is out of range: hours run from 0 to 23"),
+        (
+            "* * 0 * *",
+            "'0' is out of range: days of the month run from 1 to 31",
+        ),
+        (
+            "* * * jan-13 *",
+            "'13' is out of range: months run from 1 to 12",
+        ),
+        (
+            "* * * * mon-9",
+            "'9' is out of range: days of the week run from 0 to 7",
+        ),
+        ("*/0 * * * *", "the step in '*/0' must be from 1 to 59"),
+        ("*/61 * * * *", "the step in '*/61' must be from 1 to 59"),
+        ("* * * * */8", "the step in '*/8' must be from 1 to 7"),
+        (
+            "* 22-2 * * *",
+            "the range '22-2' runs backward, and ranges can't wrap around; \
+             list two ranges instead",
+        ),
+        (
+            "* * * oct-feb *",
+            "the range 'oct-feb' runs backward, and ranges can't wrap around; \
+             list two ranges instead",
+        ),
+        (
+            "* * * xyz *",
+            "'xyz' is not a month; use a number from 1 to 12 or a name such as 'jan'",
+        ),
+        (
+            "* * * * moo",
+            "'moo' is not a day of the week; use a number from 0 to 7 or a name such as 'mon'",
+        ),
+        (
+            "* * fri * *",
+            "the day-of-month field accepts only numbers, not names such as 'fri'",
+        ),
+        (
+            "? * * * *",
+            "the minute field does not accept '?'; only the day fields do",
+        ),
+    ] {
+        let error = Schedule::from_str(expression).unwrap_err().to_string();
+        assert_eq!(error, message, "{expression:?}");
     }
 }

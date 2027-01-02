@@ -18,7 +18,6 @@ pub(crate) use self::years::{FIRST_YEAR, LAST_YEAR};
 use crate::error::*;
 use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
 use crate::specifier::{RangeEnd, RootSpecifier, Specifier};
-use std::borrow::Cow;
 use std::ops::{Bound, RangeBounds, RangeInclusive};
 
 /// An iterator over the ordinals of a [`TimeUnitSpec`], from lowest to
@@ -224,7 +223,10 @@ where
     /// The field with exactly the given ordinals, which must already be
     /// validated.
     fn from_ordinals(ordinals: impl IntoIterator<Item = Ordinal>) -> Self;
-    fn name() -> Cow<'static, str>;
+    /// The field, for error messages, as in "the minute field".
+    const FIELD: &'static str;
+    /// What the field's values are, for error messages, as in "minutes".
+    const VALUES: &'static str;
     fn inclusive_min() -> Ordinal;
     fn inclusive_max() -> Ordinal;
     fn ordinals(&self) -> Ordinals<'_>;
@@ -262,10 +264,8 @@ where
 
     fn ordinal_from_name(name: &str) -> Result<Ordinal, Error> {
         Err(ErrorKind::Expression(format!(
-            "The '{}' field does not support using names. '{}' \
-             specified.",
-            Self::name(),
-            name
+            "{} accepts only numbers, not names such as '{name}'",
+            Self::FIELD
         ))
         .into())
     }
@@ -278,24 +278,36 @@ where
         }
     }
     fn validate_ordinal(ordinal: Ordinal) -> Result<Ordinal, Error> {
-        //println!("validate_ordinal for {} => {}", Self::name(), ordinal);
-        match ordinal {
-            i if i < Self::inclusive_min() => Err(ErrorKind::Expression(format!(
-                "{} must be greater than or equal to {}. ('{}' \
-                 specified.)",
-                Self::name(),
+        if Self::supported_ordinals().contains(&ordinal) {
+            Ok(ordinal)
+        } else {
+            Err(ErrorKind::Expression(format!(
+                "'{ordinal}' is out of range: {} run from {} to {}",
+                Self::VALUES,
                 Self::inclusive_min(),
-                i
+                Self::inclusive_max()
             ))
-            .into()),
-            i if i > Self::inclusive_max() => Err(ErrorKind::Expression(format!(
-                "{} must be less than or equal to {}. ('{}' specified.)",
-                Self::name(),
-                Self::inclusive_max(),
-                i
+            .into())
+        }
+    }
+
+    /// The range from `start` to `end`, the ends of the range `written`,
+    /// after checking each end and their order.
+    fn validate_range(
+        start: Ordinal,
+        end: Ordinal,
+        written: &Specifier,
+    ) -> Result<RangeInclusive<Ordinal>, Error> {
+        let start = Self::validate_ordinal(start)?;
+        let end = Self::validate_ordinal(Self::range_end(start, end))?;
+        if start <= end {
+            Ok(start..=end)
+        } else {
+            Err(ErrorKind::Expression(format!(
+                "the range '{written}' runs backward, and ranges can't wrap around; \
+                 list two ranges instead"
             ))
-            .into()),
-            i => Ok(i),
+            .into())
         }
     }
 
@@ -308,37 +320,16 @@ where
             Any if Self::accepts_any() => Ok(Self::supported_ordinals()),
             Any => Err(ErrorKind::Expression(format!(
                 "{} does not accept '?'; only the day fields do",
-                Self::name()
+                Self::FIELD
             ))
             .into()),
             Point(ordinal) => Ok(ordinal..=ordinal),
-            Range(start, written_end) => {
-                let end = Self::range_end(start, written_end);
-                match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
-                    (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
-                    _ => Err(ErrorKind::Expression(format!(
-                        "Invalid range for {}: {}-{}",
-                        Self::name(),
-                        start,
-                        written_end
-                    ))
-                    .into()),
-                }
-            }
-            NamedRange(ref start_name, ref end_name) => {
-                let start = Self::ordinal_from_range_end(start_name)?;
-                let end = Self::range_end(start, Self::ordinal_from_range_end(end_name)?);
-                match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
-                    (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
-                    _ => Err(ErrorKind::Expression(format!(
-                        "Invalid named range for {}: {}-{}",
-                        Self::name(),
-                        start_name,
-                        end_name
-                    ))
-                    .into()),
-                }
-            }
+            Range(start, end) => Self::validate_range(start, end, specifier),
+            NamedRange(ref start, ref end) => Self::validate_range(
+                Self::ordinal_from_range_end(start)?,
+                Self::ordinal_from_range_end(end)?,
+                specifier,
+            ),
         }
     }
 
@@ -349,16 +340,11 @@ where
             RootSpecifier::Specifier(specifier) => {
                 Self::ordinals_from_specifier(specifier)?.collect()
             }
-            RootSpecifier::Period(_, 0) => Err(ErrorKind::Expression(
-                "range step cannot be zero".to_string(),
-            ))?,
             RootSpecifier::Period(start, step) => {
                 if *step < 1 || *step > Self::inclusive_max() {
                     return Err(ErrorKind::Expression(format!(
-                        "{} must be between 1 and {}. ('{}' specified.)",
-                        Self::name(),
+                        "the step in '{root_specifier}' must be from 1 to {}",
                         Self::inclusive_max(),
-                        step,
                     ))
                     .into());
                 }
@@ -378,7 +364,7 @@ where
             // The day fields take these out before reading the rest.
             RootSpecifier::MonthDay(day) => Err(ErrorKind::Expression(format!(
                 "{} does not accept '{}'; only the day fields do",
-                Self::name(),
+                Self::FIELD,
                 day.text()
             )))?,
         };
@@ -391,23 +377,20 @@ mod tests {
     use crate::Dialect;
 
     #[test]
-    fn upper_bound_error_allows_inclusive_max() {
+    fn out_of_range_errors_give_the_whole_range() {
         for (expr, expected) in [
             (
                 "60 * * * *",
-                "Minutes must be less than or equal to 59. ('60' specified.)",
+                "'60' is out of range: minutes run from 0 to 59",
             ),
-            (
-                "0 24 * * *",
-                "Hours must be less than or equal to 23. ('24' specified.)",
-            ),
+            ("0 24 * * *", "'24' is out of range: hours run from 0 to 23"),
             (
                 "0 0 32 * *",
-                "Days of Month must be less than or equal to 31. ('32' specified.)",
+                "'32' is out of range: days of the month run from 1 to 31",
             ),
             (
                 "0 0 * 13 *",
-                "Months must be less than or equal to 12. ('13' specified.)",
+                "'13' is out of range: months run from 1 to 12",
             ),
         ] {
             let error = Dialect::default().parse(expr).unwrap_err().to_string();
@@ -416,11 +399,25 @@ mod tests {
     }
 
     #[test]
-    fn invalid_range_error_quotes_the_written_end() {
+    fn range_errors_quote_the_written_end() {
+        // In the crontab numbering, a range ending in 0 ends on Sunday as 7,
+        // but the error names the ends as written.
         let error = Dialect::default()
             .parse("0 0 * * 8-0")
             .unwrap_err()
             .to_string();
-        assert_eq!(error, "Invalid range for Days of Week: 8-0");
+        assert_eq!(
+            error,
+            "'8' is out of range: days of the week run from 0 to 7"
+        );
+        let error = Dialect::default()
+            .parse("0 0 * * 3-1")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            error,
+            "the range '3-1' runs backward, and ranges can't wrap around; \
+             list two ranges instead"
+        );
     }
 }

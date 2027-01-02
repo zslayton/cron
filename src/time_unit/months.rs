@@ -2,7 +2,6 @@ use crate::error::*;
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
 use phf::phf_map;
-use std::borrow::Cow;
 
 static MONTH_MAP: phf::Map<&'static str, Ordinal> = phf_map! {
     "jan" => 1,
@@ -46,9 +45,8 @@ impl TimeUnitField for Months {
             ordinals: OrdinalSet::full(Self::inclusive_min(), Self::inclusive_max()),
         }
     }
-    fn name() -> Cow<'static, str> {
-        Cow::from("Months")
-    }
+    const FIELD: &'static str = "the month field";
+    const VALUES: &'static str = "months";
     fn inclusive_min() -> Ordinal {
         1
     }
@@ -60,7 +58,10 @@ impl TimeUnitField for Months {
             .get(name.to_lowercase().as_ref())
             .copied()
             .ok_or_else(|| {
-                ErrorKind::Expression(format!("'{}' is not a valid month name.", name)).into()
+                ErrorKind::Expression(format!(
+                    "'{name}' is not a month; use a number from 1 to 12 or a name such as 'jan'"
+                ))
+                .into()
             })
     }
     fn ordinals(&self) -> Ordinals<'_> {
