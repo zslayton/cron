@@ -289,7 +289,7 @@ where
             ))
             .into()),
             i if i > Self::inclusive_max() => Err(ErrorKind::Expression(format!(
-                "{} must be less than {}. ('{}' specified.)",
+                "{} must be less than or equal to {}. ('{}' specified.)",
                 Self::name(),
                 Self::inclusive_max(),
                 i
@@ -312,15 +312,15 @@ where
             ))
             .into()),
             Point(ordinal) => Ok(ordinal..=ordinal),
-            Range(start, end) => {
-                let end = Self::range_end(start, end);
+            Range(start, written_end) => {
+                let end = Self::range_end(start, written_end);
                 match (Self::validate_ordinal(start), Self::validate_ordinal(end)) {
                     (Ok(start), Ok(end)) if start <= end => Ok(start..=end),
                     _ => Err(ErrorKind::Expression(format!(
                         "Invalid range for {}: {}-{}",
                         Self::name(),
                         start,
-                        end
+                        written_end
                     ))
                     .into()),
                 }
@@ -383,5 +383,44 @@ where
             )))?,
         };
         Ok(ordinals)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Dialect;
+
+    #[test]
+    fn upper_bound_error_allows_inclusive_max() {
+        for (expr, expected) in [
+            (
+                "60 * * * *",
+                "Minutes must be less than or equal to 59. ('60' specified.)",
+            ),
+            (
+                "0 24 * * *",
+                "Hours must be less than or equal to 23. ('24' specified.)",
+            ),
+            (
+                "0 0 32 * *",
+                "Days of Month must be less than or equal to 31. ('32' specified.)",
+            ),
+            (
+                "0 0 * 13 *",
+                "Months must be less than or equal to 12. ('13' specified.)",
+            ),
+        ] {
+            let error = Dialect::default().parse(expr).unwrap_err().to_string();
+            assert_eq!(error, expected, "{expr}");
+        }
+    }
+
+    #[test]
+    fn invalid_range_error_quotes_the_written_end() {
+        let error = Dialect::default()
+            .parse("0 0 * * 8-0")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(error, "Invalid range for Days of Week: 8-0");
     }
 }
