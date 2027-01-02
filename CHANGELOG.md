@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
+
+This release adds Quartz's days that depend on the month, such as `L` for
+the last day of the month and `5#3` for the third Friday, and reads ranges
+such as `1-fri` as cronie does. Both only accept expressions that were
+errors before, so no expression that parsed in 0.20 changes meaning.
 
 ### Added
 
@@ -8,8 +13,10 @@
   `L` (the last day of the month), `L-3` (three days before it), `15W` (the
   weekday nearest the 15th), `LW` (the last weekday), `5L` (the last Friday)
   and `5#3` (the third Friday). `Dialect::default()` and `Dialect::quartz()`
-  accept them, and `Dialect::crontab()` rejects them, as cronie does. This
-  closes [#114].
+  accept them, and `Dialect::crontab()` rejects them, as cronie does.
+  `Dialect::quartz()` numbers the days of the week from Sunday as 1, accepts
+  each of these only on its own in its field, and reads `L` on its own in the
+  day-of-week field as Saturday, as Quartz does. This closes [#114].
 
 ### Fixed
 
