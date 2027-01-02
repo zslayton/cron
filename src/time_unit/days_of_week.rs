@@ -1,3 +1,4 @@
+use crate::calendar::weekday_from_sunday_zero;
 use crate::error::*;
 use crate::ordinal::{Ordinal, OrdinalSet, Ordinals};
 use crate::time_unit::TimeUnitField;
@@ -105,7 +106,7 @@ pub struct DaysOfWeekSundayZero {
 impl DaysOfWeekSundayZero {
     /// The same days, stored with Sunday as 1.
     pub fn into_days_of_week(self) -> DaysOfWeek {
-        DaysOfWeek::from_ordinals(self.ordinals.bits().iter().map(|day| day % 7 + 1))
+        DaysOfWeek::from_ordinals(self.ordinals.bits().iter().map(weekday_from_sunday_zero))
     }
 }
 
@@ -181,7 +182,7 @@ mod tests {
         for name in DAY_OF_WEEK_MAP_SUNDAY_ONE.keys() {
             let sunday_one = DaysOfWeek::ordinal_from_name(name).unwrap();
             let sunday_zero = DaysOfWeekSundayZero::ordinal_from_name(name).unwrap();
-            assert_eq!(sunday_zero % 7 + 1, sunday_one, "{name}");
+            assert_eq!(weekday_from_sunday_zero(sunday_zero), sunday_one, "{name}");
         }
         assert_eq!(
             DAY_OF_WEEK_MAP_SUNDAY_ONE.len(),

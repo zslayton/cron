@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
+use crate::calendar::weekday_from_sunday_zero;
 use crate::dialect::{DayMatching, Dialect, Layout, Presence, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::month_days::MonthDays;
@@ -262,14 +263,13 @@ fn add_day_of_week(
             DaysOfWeek::ordinal_from_name(name)?
         }
         // Looked up in the dialect's numbering, so that an unknown name's
-        // error gives the numbers this dialect accepts. See below for the
-        // conversion.
+        // error gives the numbers this dialect accepts.
         (Weekday::Name(name), WeekdayNumbering::SundayIsZero) => {
-            DaysOfWeekSundayZero::ordinal_from_name(name)? % 7 + 1
+            weekday_from_sunday_zero(DaysOfWeekSundayZero::ordinal_from_name(name)?)
         }
-        // `% 7` makes Sunday 0 whether written as 0 or 7, and `+ 1` moves
-        // every day up one, to Sunday as 1.
-        (Weekday::Number(number @ 0..=7), WeekdayNumbering::SundayIsZero) => number % 7 + 1,
+        (Weekday::Number(number @ 0..=7), WeekdayNumbering::SundayIsZero) => {
+            weekday_from_sunday_zero(*number)
+        }
         (Weekday::Number(number @ 1..=7), WeekdayNumbering::SundayIsOne) => *number,
         (Weekday::Number(_), WeekdayNumbering::SundayIsZero) => {
             return expression_error(format!(
