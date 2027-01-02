@@ -1,7 +1,5 @@
 use winnow::ascii::{alpha1, digit1, multispace0, multispace1, Caseless};
-use winnow::combinator::{
-    alt, delimited, eof, fail, preceded, repeat_till, separated, separated_pair,
-};
+use winnow::combinator::{alt, eof, fail, preceded, repeat_till, separated, separated_pair};
 use winnow::error::{ContextError, StrContext, StrContextValue};
 use winnow::prelude::*;
 use winnow::token::take_while;
@@ -10,7 +8,7 @@ use std::borrow::Cow;
 use std::convert::TryFrom;
 use std::str::{self, FromStr};
 
-use crate::dialect::{DayMatching, Dialect, Layout, Strictness, WeekdayNumbering};
+use crate::dialect::{DayMatching, Dialect, Layout, Presence, Strictness, WeekdayNumbering};
 use crate::error::{Error, ErrorKind};
 use crate::month_days::MonthDays;
 use crate::schedule::{Schedule, ScheduleFields};
@@ -60,6 +58,46 @@ pub(crate) fn parse(dialect: &Dialect, expression: &str) -> Result<ScheduleField
     Ok(fields)
 }
 
+/// The crontab shortcuts and the expressions they stand for, as cronie reads
+/// them.
+const SHORTCUTS: [(&str, &str); 7] = [
+    ("@yearly", "0 0 1 1 *"),
+    ("@annually", "0 0 1 1 *"),
+    ("@monthly", "0 0 1 * *"),
+    // A name rather than a number, so that Sunday is read the same whatever
+    // the dialect's numbering of the days of the week.
+    ("@weekly", "0 0 * * sun"),
+    ("@daily", "0 0 * * *"),
+    ("@midnight", "0 0 * * *"),
+    ("@hourly", "0 * * * *"),
+];
+
+/// The expression that the shortcut `expression`, such as `@daily`, stands
+/// for, with the fields `dialect` requires: a seconds field of `0` and a
+/// year field of `*` when the dialect requires them.
+fn expand_shortcut(dialect: &Dialect, expression: &str) -> Result<String, Error> {
+    // The same whitespace that may separate fields may surround a shortcut.
+    let shortcut = expression.trim_matches([' ', '\t', '\r', '\n']);
+    let Some((_, fields)) = SHORTCUTS.iter().find(|(name, _)| *name == shortcut) else {
+        return Err(ErrorKind::Expression(format!(
+            "'{shortcut}' is not a shortcut; the shortcuts are @yearly, @annually, \
+             @monthly, @weekly, @daily, @midnight and @hourly"
+        ))
+        .into());
+    };
+    let seconds = if dialect.seconds() == Presence::Required {
+        "0 "
+    } else {
+        ""
+    };
+    let years = if dialect.years() == Presence::Required {
+        " *"
+    } else {
+        ""
+    };
+    Ok(format!("{seconds}{fields}{years}"))
+}
+
 /// Reads the fields of `expression`, and whether it is for fixed times of
 /// day: whether none of its seconds, minute and hour fields starts with `*`,
 /// as cronie decides.
@@ -78,12 +116,10 @@ fn read_fields(dialect: &Dialect, expression: &str) -> Result<(ScheduleFields, b
         .into());
     }
     if expression.trim_start().starts_with('@') {
-        let fields = shorthand
-            .parse(expression)
-            .map_err(|parse_error| Error::from(ErrorKind::Expression(format!("{parse_error}"))))?;
-        // cronie reads `@hourly` as `0 * * * *`, whose hour field is `*`.
-        let fixed_times = expression.trim() != "@hourly";
-        return Ok((fields, fixed_times));
+        // Reading the expansion as any other expression also decides whether
+        // it is for fixed times of day, as cronie does: `@hourly` isn't,
+        // since the hour field of `0 * * * *` starts with `*`.
+        return read_fields(dialect, &expand_shortcut(dialect, expression)?);
     }
     // Checking for the end before each field spares a failed attempt to read
     // one more field after the last.
@@ -542,87 +578,6 @@ fn separate_field(i: &mut &str) -> winnow::Result<Field> {
     };
     fail.context(StrContext::Expected(StrContextValue::Description(problem)))
         .parse_next(i)
-}
-
-fn shorthand_yearly(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    alt(("@yearly", "@annually")).parse_next(i)?;
-    let fields = ScheduleFields::new(
-        Seconds::from_ordinal(0),
-        Minutes::from_ordinal(0),
-        Hours::from_ordinal(0),
-        DaysOfMonth::from_ordinal(1),
-        Months::from_ordinal(1),
-        DaysOfWeek::all(),
-        Years::all(),
-    );
-    Ok(fields)
-}
-
-fn shorthand_monthly(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    "@monthly".parse_next(i)?;
-    let fields = ScheduleFields::new(
-        Seconds::from_ordinal(0),
-        Minutes::from_ordinal(0),
-        Hours::from_ordinal(0),
-        DaysOfMonth::from_ordinal(1),
-        Months::all(),
-        DaysOfWeek::all(),
-        Years::all(),
-    );
-    Ok(fields)
-}
-
-fn shorthand_weekly(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    "@weekly".parse_next(i)?;
-    let fields = ScheduleFields::new(
-        Seconds::from_ordinal(0),
-        Minutes::from_ordinal(0),
-        Hours::from_ordinal(0),
-        DaysOfMonth::all(),
-        Months::all(),
-        DaysOfWeek::from_ordinal(1),
-        Years::all(),
-    );
-    Ok(fields)
-}
-
-fn shorthand_daily(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    alt(("@daily", "@midnight")).parse_next(i)?;
-    let fields = ScheduleFields::new(
-        Seconds::from_ordinal(0),
-        Minutes::from_ordinal(0),
-        Hours::from_ordinal(0),
-        DaysOfMonth::all(),
-        Months::all(),
-        DaysOfWeek::all(),
-        Years::all(),
-    );
-    Ok(fields)
-}
-
-fn shorthand_hourly(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    "@hourly".parse_next(i)?;
-    let fields = ScheduleFields::new(
-        Seconds::from_ordinal(0),
-        Minutes::from_ordinal(0),
-        Hours::all(),
-        DaysOfMonth::all(),
-        Months::all(),
-        DaysOfWeek::all(),
-        Years::all(),
-    );
-    Ok(fields)
-}
-
-fn shorthand(i: &mut &str) -> winnow::Result<ScheduleFields> {
-    let keywords = alt((
-        shorthand_yearly,
-        shorthand_monthly,
-        shorthand_weekly,
-        shorthand_daily,
-        shorthand_hourly,
-    ));
-    delimited(multispace0, keywords, multispace0).parse_next(i)
 }
 
 #[cfg(test)]

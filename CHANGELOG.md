@@ -9,9 +9,12 @@
   step in '*/61' must be from 1 to 59". Some errors were wrong: `60` in the
   minute field gave "Minutes must be less than 59", and a step that was too
   large was described as if it were a value ([#190], [#191]).
+- An expression starting with `@` that isn't a shortcut, such as
+  `@fortnightly`, gets an error that lists the shortcuts ([#192]).
 
 [#190]: https://github.com/zslayton/cron/pull/190
 [#191]: https://github.com/zslayton/cron/pull/191
+[#192]: https://github.com/zslayton/cron/pull/192
 
 ## 0.21.0
 
