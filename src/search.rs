@@ -21,7 +21,7 @@ use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use jiff::{Timestamp, ZonedDateTime};
 
 use crate::dialect::{ClockChanges, RepeatedTimes, SkippedTimes};
-use crate::ordinal::{Ordinal, Ordinals, OrdinalsIter};
+use crate::ordinal::{Ordinal, OrdinalSet, Ordinals, OrdinalsIter};
 use crate::schedule::{Schedule, ScheduleFields};
 use crate::time_unit::{
     DaysOfMonth, Hours, Minutes, Months, Seconds, TimeUnitField, TimeUnitSpec, FIRST_YEAR,
@@ -155,17 +155,25 @@ impl ScheduleFields {
     ) -> Option<LocalDateTime> {
         // The rule for the day fields is fixed for the whole search, so it
         // is chosen once here rather than tested for every day. A search that
-        // needs both day fields to match then runs no extra code.
-        if self.either_day_field {
-            self.odometer::<true>(start, direction, bound)
+        // needs both day fields to match then runs no extra code, and neither
+        // does one without days that depend on the month, such as `L`. Those
+        // days are worked out with both rules, so the first parameter doesn't
+        // matter for them.
+        if !self.month_days.is_empty() {
+            self.odometer::<false, true>(start, direction, bound)
+        } else if self.either_day_field {
+            self.odometer::<true, false>(start, direction, bound)
         } else {
-            self.odometer::<false>(start, direction, bound)
+            self.odometer::<false, false>(start, direction, bound)
         }
     }
 
     /// [`ScheduleFields::first_match`], for one rule for the day fields:
     /// with `EITHER_DAY_FIELD`, a day matching either day field matches.
-    fn odometer<const EITHER_DAY_FIELD: bool>(
+    /// With `MONTH_DAYS`, the schedule has days that depend on the month,
+    /// such as `L` or `5#3`, and the days that match are worked out once per
+    /// month, with either rule.
+    fn odometer<const EITHER_DAY_FIELD: bool, const MONTH_DAYS: bool>(
         &self,
         start: LocalDateTime,
         direction: Direction,
@@ -204,16 +212,25 @@ impl ScheduleFields {
                     DaysOfMonth::inclusive_min(),
                     days_in_month(month, year),
                 );
-                for day in direction.walk(candidate_days, days.0, days.1) {
-                    let day_matches = if EITHER_DAY_FIELD {
-                        self.includes_day(day, weekday_from_sunday(year, month, day))
-                    } else {
-                        // Every candidate is in the day-of-month field.
-                        all_days_of_week
-                            || self
-                                .days_of_week
-                                .includes(weekday_from_sunday(year, month, day))
-                    };
+                let matching_days;
+                let (month_candidates, all_match) = if MONTH_DAYS {
+                    matching_days =
+                        OrdinalSet::<1, 0>::from_words([self.matching_days(year, month)]);
+                    (Ordinals::Bits(matching_days.bits()), true)
+                } else {
+                    (candidate_days, false)
+                };
+                for day in direction.walk(month_candidates, days.0, days.1) {
+                    let day_matches = all_match
+                        || if EITHER_DAY_FIELD {
+                            self.includes_day(day, weekday_from_sunday(year, month, day))
+                        } else {
+                            // Every candidate is in the day-of-month field.
+                            all_days_of_week
+                                || self
+                                    .days_of_week
+                                    .includes(weekday_from_sunday(year, month, day))
+                        };
                     if !day_matches {
                         continue;
                     }
@@ -446,15 +463,44 @@ impl Schedule {
 }
 
 impl ScheduleFields {
+    /// The days of `month` in `year` that the day fields allow, with bit `n`
+    /// for day `n`. Used for schedules with days that depend on the month,
+    /// such as `L` or `5#3`.
+    fn matching_days(&self, year: Ordinal, month: Ordinal) -> u64 {
+        let length = days_in_month(month, year);
+        let first_weekday = weekday_from_sunday(year, month, 1);
+        let (by_month_extra, by_week_extra) = self.month_days.days(length, first_weekday);
+        let mut days = 0;
+        for day in 1..=length {
+            let weekday = (first_weekday + day - 2) % 7 + 1;
+            let by_month = self.days_of_month.includes(day) || by_month_extra & (1 << day) != 0;
+            let by_week = self.days_of_week.includes(weekday) || by_week_extra & (1 << day) != 0;
+            let matches = if self.either_day_field {
+                by_month || by_week
+            } else {
+                by_month && by_week
+            };
+            if matches {
+                days |= 1 << day;
+            }
+        }
+        days
+    }
+
     /// Whether the local date and time `local` matches every field. Any
     /// fraction of a second is ignored.
     pub(crate) fn matches_local(&self, local: civil::DateTime) -> bool {
         self.years.includes(local.year() as Ordinal)
             && self.months.includes(local.month() as Ordinal)
-            && self.includes_day(
-                local.day() as Ordinal,
-                local.weekday().to_sunday_one_offset() as Ordinal,
-            )
+            && if self.month_days.is_empty() {
+                self.includes_day(
+                    local.day() as Ordinal,
+                    local.weekday().to_sunday_one_offset() as Ordinal,
+                )
+            } else {
+                let days = self.matching_days(local.year() as Ordinal, local.month() as Ordinal);
+                days & (1 << local.day()) != 0
+            }
             && self.hours.includes(local.hour() as Ordinal)
             && self.minutes.includes(local.minute() as Ordinal)
             && self.seconds.includes(local.second() as Ordinal)

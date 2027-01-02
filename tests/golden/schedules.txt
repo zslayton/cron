@@ -987,6 +987,137 @@ prev: 2022-09-28T02:15:00+10:30
 prev: 2022-09-27T02:15:00+10:30
 prev: 2022-09-26T02:15:00+10:30
 
+== last_day_of_february
+expression: 0 0 12 L 2 *
+zone: UTC
+start: 2023-01-01T00:00:00+00:00
+next: 2023-02-28T12:00:00+00:00
+next: 2024-02-29T12:00:00+00:00
+next: 2025-02-28T12:00:00+00:00
+next: 2026-02-28T12:00:00+00:00
+next: 2027-02-28T12:00:00+00:00
+next: 2028-02-29T12:00:00+00:00
+prev: 2022-02-28T12:00:00+00:00
+prev: 2021-02-28T12:00:00+00:00
+prev: 2020-02-29T12:00:00+00:00
+prev: 2019-02-28T12:00:00+00:00
+prev: 2018-02-28T12:00:00+00:00
+prev: 2017-02-28T12:00:00+00:00
+
+== two_days_before_the_last
+expression: 0 12 L-2 * *
+zone: UTC
+start: 2024-01-15T00:00:00+00:00
+next: 2024-01-29T12:00:00+00:00
+next: 2024-02-27T12:00:00+00:00
+next: 2024-03-29T12:00:00+00:00
+next: 2024-04-28T12:00:00+00:00
+next: 2024-05-29T12:00:00+00:00
+next: 2024-06-28T12:00:00+00:00
+prev: 2023-12-29T12:00:00+00:00
+prev: 2023-11-28T12:00:00+00:00
+prev: 2023-10-29T12:00:00+00:00
+prev: 2023-09-28T12:00:00+00:00
+prev: 2023-08-29T12:00:00+00:00
+prev: 2023-07-29T12:00:00+00:00
+
+== nearest_weekdays_at_the_edges_of_a_month
+expression: 0 12 1W,LW * *
+zone: UTC
+start: 2024-05-15T00:00:00+00:00
+next: 2024-05-31T12:00:00+00:00
+next: 2024-06-03T12:00:00+00:00
+next: 2024-06-28T12:00:00+00:00
+next: 2024-07-01T12:00:00+00:00
+next: 2024-07-31T12:00:00+00:00
+next: 2024-08-01T12:00:00+00:00
+next: 2024-08-30T12:00:00+00:00
+next: 2024-09-02T12:00:00+00:00
+prev: 2024-05-01T12:00:00+00:00
+prev: 2024-04-30T12:00:00+00:00
+prev: 2024-04-01T12:00:00+00:00
+prev: 2024-03-29T12:00:00+00:00
+prev: 2024-03-01T12:00:00+00:00
+prev: 2024-02-29T12:00:00+00:00
+prev: 2024-02-01T12:00:00+00:00
+prev: 2024-01-31T12:00:00+00:00
+
+== fifth_friday
+expression: 0 12 * * 5#5
+zone: UTC
+start: 2024-01-01T00:00:00+00:00
+next: 2024-03-29T12:00:00+00:00
+next: 2024-05-31T12:00:00+00:00
+next: 2024-08-30T12:00:00+00:00
+next: 2024-11-29T12:00:00+00:00
+next: 2025-01-31T12:00:00+00:00
+next: 2025-05-30T12:00:00+00:00
+next: 2025-08-29T12:00:00+00:00
+next: 2025-10-31T12:00:00+00:00
+prev: 2023-12-29T12:00:00+00:00
+prev: 2023-09-29T12:00:00+00:00
+prev: 2023-06-30T12:00:00+00:00
+prev: 2023-03-31T12:00:00+00:00
+prev: 2022-12-30T12:00:00+00:00
+prev: 2022-09-30T12:00:00+00:00
+prev: 2022-07-29T12:00:00+00:00
+prev: 2022-04-29T12:00:00+00:00
+
+== paris_last_sunday_of_march_in_gap
+expression: 30 2 * 3 0L
+zone: Europe/Paris
+start: 2021-01-01T00:00:00+01:00
+next: 2021-03-28T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+next: 2022-03-27T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+next: 2023-03-26T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+next: 2024-03-31T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+next: 2025-03-30T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+next: 2026-03-29T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2020-03-29T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2019-03-31T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2018-03-25T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2017-03-26T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2016-03-27T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+prev: 2015-03-29T03:00:00+02:00  # clocks went forward from 02:00 to 03:00
+
+== paris_last_sunday_of_october_in_repeated_hour
+expression: 30 2 * 10 0L
+zone: Europe/Paris
+start: 2021-01-01T00:00:00+01:00
+next: 2021-10-31T02:30:00+02:00  # repeated local time, first pass
+next: 2022-10-30T02:30:00+02:00  # repeated local time, first pass
+next: 2023-10-29T02:30:00+02:00  # repeated local time, first pass
+next: 2024-10-27T02:30:00+02:00  # repeated local time, first pass
+next: 2025-10-26T02:30:00+02:00  # repeated local time, first pass
+next: 2026-10-25T02:30:00+02:00  # repeated local time, first pass
+prev: 2020-10-25T02:30:00+02:00  # repeated local time, first pass
+prev: 2019-10-27T02:30:00+02:00  # repeated local time, first pass
+prev: 2018-10-28T02:30:00+02:00  # repeated local time, first pass
+prev: 2017-10-29T02:30:00+02:00  # repeated local time, first pass
+prev: 2016-10-30T02:30:00+02:00  # repeated local time, first pass
+prev: 2015-10-25T02:30:00+02:00  # repeated local time, first pass
+
+== either_day_field_with_a_last_weekday
+expression: 0 12 13 * 5L
+zone: UTC
+start: 2024-01-01T00:00:00+00:00
+next: 2024-01-13T12:00:00+00:00
+next: 2024-01-26T12:00:00+00:00
+next: 2024-02-13T12:00:00+00:00
+next: 2024-02-23T12:00:00+00:00
+next: 2024-03-13T12:00:00+00:00
+next: 2024-03-29T12:00:00+00:00
+next: 2024-04-13T12:00:00+00:00
+next: 2024-04-26T12:00:00+00:00
+prev: 2023-12-29T12:00:00+00:00
+prev: 2023-12-13T12:00:00+00:00
+prev: 2023-11-24T12:00:00+00:00
+prev: 2023-11-13T12:00:00+00:00
+prev: 2023-10-27T12:00:00+00:00
+prev: 2023-10-13T12:00:00+00:00
+prev: 2023-09-29T12:00:00+00:00
+prev: 2023-09-13T12:00:00+00:00
+
 == either_day_field_matches
 expression: 0 12 13 * 5
 zone: UTC

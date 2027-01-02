@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The day fields accept Quartz's days that depend on the month ([#187]):
+  `L` (the last day of the month), `L-3` (three days before it), `15W` (the
+  weekday nearest the 15th), `LW` (the last weekday), `5L` (the last Friday)
+  and `5#3` (the third Friday). `Dialect::default()` and `Dialect::quartz()`
+  accept them, and `Dialect::crontab()` rejects them, as cronie does. This
+  closes [#114].
+
 ## 0.20.0
 
 This release follows cronie when clocks change, and reads whitespace in an

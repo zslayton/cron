@@ -501,3 +501,100 @@ fn each_preset_handles_clock_changes_as_its_implementation_does() {
         ]
     );
 }
+
+#[test]
+fn crontab_rejects_days_that_depend_on_the_month() {
+    // cronie has none of them.
+    for expression in [
+        "0 12 L * *",
+        "0 12 L-2 * *",
+        "0 12 LW * *",
+        "0 12 15W * *",
+        "0 12 * * 5L",
+        "0 12 * * 5#3",
+    ] {
+        let error = Dialect::crontab()
+            .parse(expression)
+            .expect_err(expression)
+            .to_string();
+        assert!(
+            error.contains("a crontab does not accept"),
+            "{expression:?}: {error}"
+        );
+        // The default accepts them.
+        assert!(Schedule::from_str(expression).is_ok(), "{expression:?}");
+    }
+}
+
+#[test]
+fn quartz_reads_days_that_depend_on_the_month_with_its_numbering() {
+    let after = |expression: &str| -> Vec<String> {
+        let start = "2024-01-01T00:00:00Z"
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+            .to_zoned_datetime(TimeZone::UTC);
+        Dialect::quartz()
+            .parse(expression)
+            .unwrap_or_else(|error| panic!("{expression:?}: {error}"))
+            .after(&start)
+            .take(2)
+            .map(|time| time.strftime("%Y-%m-%d").to_string())
+            .collect()
+    };
+    // Sunday is 1, so Friday is 6.
+    assert_eq!(after("0 0 12 ? * 6L"), ["2024-01-26", "2024-02-23"]);
+    assert_eq!(after("0 0 12 ? * FRIL"), ["2024-01-26", "2024-02-23"]);
+    assert_eq!(after("0 0 12 ? * 6#3"), ["2024-01-19", "2024-02-16"]);
+    assert_eq!(after("0 0 12 L * ?"), ["2024-01-31", "2024-02-29"]);
+    assert_eq!(after("0 0 12 L-3 * ?"), ["2024-01-28", "2024-02-26"]);
+    assert_eq!(after("0 0 12 LW * ?"), ["2024-01-31", "2024-02-29"]);
+    assert_eq!(after("0 0 12 15W * ?"), ["2024-01-15", "2024-02-15"]);
+    // Quartz reads expressions in uppercase.
+    assert_eq!(after("0 0 12 lw * ?"), ["2024-01-31", "2024-02-29"]);
+    // On its own in the day-of-week field, `L` is Saturday in Quartz.
+    assert_eq!(after("0 0 12 ? * L"), ["2024-01-06", "2024-01-13"]);
+}
+
+#[test]
+fn quartz_accepts_days_that_depend_on_the_month_only_on_their_own() {
+    for expression in [
+        "0 0 12 1,L * ?",
+        "0 0 12 L,15W * ?",
+        "0 0 12 ? * 6L,2",
+        "0 0 12 ? * 6#1,6#3",
+    ] {
+        let error = Dialect::quartz()
+            .parse(expression)
+            .expect_err(expression)
+            .to_string();
+        assert!(
+            error.contains("only on its own in a field"),
+            "{expression:?}: {error}"
+        );
+    }
+    // Names must have three letters, as elsewhere in Quartz.
+    assert!(Dialect::quartz().parse("0 0 12 ? * FRIDAY#3").is_err());
+}
+
+#[test]
+fn l_on_its_own_in_the_day_of_week_field_is_saturday_only_in_quartz() {
+    // Outside Quartz, it would be a surprising way to write Saturday.
+    let error = Schedule::from_str("0 12 * * L").unwrap_err().to_string();
+    assert!(error.contains("accepts 'L' only after a day"), "{error}");
+    let sunday_one = Dialect::builder()
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build();
+    assert!(sunday_one.parse("0 12 * * L").is_err());
+}
+
+#[test]
+fn days_that_depend_on_the_month_follow_the_dialects_numbering() {
+    let sunday_one = Dialect::builder()
+        .weekday_numbering(WeekdayNumbering::SundayIsOne)
+        .build();
+    // The last Friday, in each numbering.
+    let default = Schedule::from_str("0 12 * * 5L").unwrap();
+    let quartz_numbers = sunday_one.parse("0 12 * * 6L").unwrap();
+    assert!(default.timeunitspec_eq(&quartz_numbers));
+    assert!(sunday_one.parse("0 12 * * 0L").is_err());
+}

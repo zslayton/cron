@@ -84,6 +84,21 @@ and every Friday. A field that starts with `*` or `?` doesn't restrict the
 days, even with a step, so `0 0 */2 * 1` runs only on Mondays that fall on
 odd days.
 
+The day fields also accept days that depend on the month, as in Quartz:
+
+| Field | Syntax | Means |
+|---|---|---|
+| Day of month | `L` | the last day of the month |
+| Day of month | `L-3` | three days before the last day |
+| Day of month | `15W` | the weekday (Monday to Friday) nearest the 15th, in the same month |
+| Day of month | `LW` | the last weekday of the month |
+| Day of week | `5L` or `FRIL` | the last Friday of the month |
+| Day of week | `5#3` or `FRI#3` | the third Friday of the month |
+
+So `0 0 L * *` runs at midnight on the last day of every month, and
+`0 9 * * 1#1` at 9:00 on the first Monday. cronie doesn't read them, so
+`Dialect::crontab()` rejects them.
+
 The default also accepts syntax from other dialects whose meaning is
 unambiguous, such as `?` and full names like `monday`. A `Dialect` reads
 expressions with other conventions:
@@ -92,7 +107,7 @@ expressions with other conventions:
   reads it.
 - `Dialect::quartz()` accepts exactly what Quartz accepts: a seconds field,
   an optional year field, Sunday as 1, and `?` in exactly one of the day
-  fields.
+  fields. In the day-of-week field, `L` on its own means Saturday.
 - `Dialect::builder()` starts from the default conventions and changes the
   ones given.
 

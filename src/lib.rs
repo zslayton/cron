@@ -56,6 +56,7 @@ pub mod error;
 
 mod dialect;
 mod fire_times;
+mod month_days;
 mod ordinal;
 mod parsing;
 mod schedule;

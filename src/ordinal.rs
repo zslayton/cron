@@ -68,6 +68,12 @@ impl<const WORDS: usize, const MIN: Ordinal> OrdinalSet<WORDS, MIN> {
         OrdinalSet { words }
     }
 
+    /// A set of the ordinals whose bits are set in `words`, with bit `i`
+    /// standing for ordinal `MIN + i`.
+    pub(crate) fn from_words(words: [u64; WORDS]) -> Self {
+        OrdinalSet { words }
+    }
+
     pub(crate) fn bits(&self) -> Bits<'_> {
         Bits {
             min: MIN,

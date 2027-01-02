@@ -367,6 +367,12 @@ where
                 base.into_iter().step_by(*step as usize).collect()
             }
             RootSpecifier::NamedPoint(ref name) => vec![Self::ordinal_from_name(name)?],
+            // The day fields take these out before reading the rest.
+            RootSpecifier::MonthDay(day) => Err(ErrorKind::Expression(format!(
+                "{} does not accept '{}'; only the day fields do",
+                Self::name(),
+                day.text()
+            )))?,
         };
         Ok(ordinals)
     }

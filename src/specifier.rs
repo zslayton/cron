@@ -24,6 +24,65 @@ pub enum RootSpecifier {
     Specifier(Specifier),
     Period(Specifier, u32),
     NamedPoint(String),
+    /// A day that depends on the month, such as `L` or `5#3`.
+    MonthDay(MonthDay),
+}
+
+/// A day of the week in a [`MonthDay`], as written: a number in the
+/// expression's numbering, or a name.
+#[derive(Debug, PartialEq)]
+pub enum Weekday {
+    Number(u32),
+    Name(String),
+}
+
+/// A day that depends on the month it's in.
+#[derive(Debug, PartialEq)]
+pub enum MonthDay {
+    /// `L`: the last day of the month in the day-of-month field. In Quartz's
+    /// day-of-week field, on its own, Saturday.
+    Last,
+    /// `L-3`: the given number of days before the last day of the month.
+    BeforeLast(u32),
+    /// `LW`: the last weekday (Monday to Friday) of the month.
+    LastWeekday,
+    /// `15W`: the weekday nearest the given day, in the same month.
+    NearestWeekday(u32),
+    /// `5L` or `FRIL`: the last of the given day of the week in the month.
+    LastOf(Weekday),
+    /// `5#3` or `FRI#3`: the given occurrence, from 1 to 5, of the day of
+    /// the week in the month.
+    Nth(Weekday, u32),
+}
+
+impl MonthDay {
+    /// The day as written in an expression, for error messages.
+    pub fn text(&self) -> String {
+        let weekday = |weekday: &Weekday| match weekday {
+            Weekday::Number(number) => number.to_string(),
+            Weekday::Name(name) => name.clone(),
+        };
+        match self {
+            MonthDay::Last => "L".to_string(),
+            MonthDay::BeforeLast(days) => format!("L-{days}"),
+            MonthDay::LastWeekday => "LW".to_string(),
+            MonthDay::NearestWeekday(day) => format!("{day}W"),
+            MonthDay::LastOf(day) => format!("{}L", weekday(day)),
+            MonthDay::Nth(day, nth) => format!("{}#{nth}", weekday(day)),
+        }
+    }
+
+    /// Whether this day belongs in the day-of-month field rather than the
+    /// day-of-week field. `L` on its own can appear in either.
+    pub fn in_day_of_month(&self) -> bool {
+        matches!(
+            self,
+            MonthDay::Last
+                | MonthDay::BeforeLast(_)
+                | MonthDay::LastWeekday
+                | MonthDay::NearestWeekday(_)
+        )
+    }
 }
 
 impl From<Specifier> for RootSpecifier {
@@ -37,6 +96,11 @@ impl RootSpecifier {
     pub fn names(&self) -> Vec<&str> {
         let specifier = match self {
             RootSpecifier::NamedPoint(name) => return vec![name.as_str()],
+            RootSpecifier::MonthDay(MonthDay::LastOf(Weekday::Name(name)))
+            | RootSpecifier::MonthDay(MonthDay::Nth(Weekday::Name(name), _)) => {
+                return vec![name.as_str()]
+            }
+            RootSpecifier::MonthDay(_) => return Vec::new(),
             RootSpecifier::Specifier(specifier) | RootSpecifier::Period(specifier, _) => specifier,
         };
         match specifier {

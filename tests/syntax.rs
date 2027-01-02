@@ -303,3 +303,216 @@ fn fields_contain_no_whitespace() {
         );
     }
 }
+
+#[test]
+fn l_is_the_last_day_of_the_month() {
+    // Including February in a leap year and in a common year.
+    assert_fires_after(
+        "0 12 L * *",
+        "2024-01-01T00:00:00",
+        &[
+            "2024-01-31T12:00:00",
+            "2024-02-29T12:00:00",
+            "2024-03-31T12:00:00",
+            "2024-04-30T12:00:00",
+        ],
+    );
+    assert_fires_after(
+        "0 12 L 2 *",
+        "2025-01-01T00:00:00",
+        &["2025-02-28T12:00:00", "2026-02-28T12:00:00"],
+    );
+    // `L-2` is two days before the last day.
+    assert_fires_after(
+        "0 12 L-2 * *",
+        "2024-01-01T00:00:00",
+        &[
+            "2024-01-29T12:00:00",
+            "2024-02-27T12:00:00",
+            "2024-03-29T12:00:00",
+        ],
+    );
+    // A day that doesn't exist in a month is skipped: February has no day
+    // 29 days before its last.
+    assert_fires_after(
+        "0 12 L-29 * *",
+        "2025-01-01T00:00:00",
+        &["2025-01-02T12:00:00", "2025-03-02T12:00:00"],
+    );
+    // `L` combines with other days.
+    assert_fires_after(
+        "0 12 1,15,L * *",
+        "2024-02-01T00:00:00",
+        &[
+            "2024-02-01T12:00:00",
+            "2024-02-15T12:00:00",
+            "2024-02-29T12:00:00",
+            "2024-03-01T12:00:00",
+        ],
+    );
+}
+
+#[test]
+fn w_is_the_nearest_weekday_in_the_same_month() {
+    // 2024-06-15 is a Saturday, so the nearest weekday is Friday the 14th.
+    // 2024-09-15 is a Sunday, so it's Monday the 16th.
+    assert_fires_after(
+        "0 12 15W 6,7,9 *",
+        "2024-06-01T00:00:00",
+        &[
+            "2024-06-14T12:00:00",
+            "2024-07-15T12:00:00",
+            "2024-09-16T12:00:00",
+        ],
+    );
+    // 2024-06-01 is a Saturday: the nearest weekday in June is Monday the
+    // 3rd, not Friday, May 31.
+    assert_fires_after(
+        "0 12 1W 6 *",
+        "2024-01-01T00:00:00",
+        &["2024-06-03T12:00:00"],
+    );
+    // 2024-06-30 is a Sunday: the nearest weekday in June is Friday the
+    // 28th, not Monday, July 1.
+    assert_fires_after(
+        "0 12 30W 6 *",
+        "2024-01-01T00:00:00",
+        &["2024-06-28T12:00:00"],
+    );
+    // A day the month doesn't have doesn't fire: 31W skips June.
+    assert_fires_after(
+        "0 12 31W 5-7 *",
+        "2024-01-01T00:00:00",
+        &["2024-05-31T12:00:00", "2024-07-31T12:00:00"],
+    );
+    // `LW` is the last weekday: 2024-03-31 is a Sunday, and 2024-08-31 a
+    // Saturday.
+    assert_fires_after(
+        "0 12 LW 3,8 *",
+        "2024-01-01T00:00:00",
+        &["2024-03-29T12:00:00", "2024-08-30T12:00:00"],
+    );
+}
+
+#[test]
+fn l_after_a_day_of_the_week_is_the_last_one_in_the_month() {
+    for expression in ["0 12 * * 5L", "0 12 * * FRIL", "0 12 * * fril"] {
+        assert_fires_after(
+            expression,
+            "2024-01-01T00:00:00",
+            &[
+                "2024-01-26T12:00:00",
+                "2024-02-23T12:00:00",
+                "2024-03-29T12:00:00",
+            ],
+        );
+    }
+    // Sunday can be 0 or 7.
+    for expression in ["0 12 * * 0L", "0 12 * * 7L"] {
+        assert_fires_after(expression, "2024-03-01T00:00:00", &["2024-03-31T12:00:00"]);
+    }
+}
+
+#[test]
+fn a_hash_picks_the_nth_day_of_the_week_in_the_month() {
+    for expression in ["0 12 * * 5#3", "0 12 * * FRI#3", "0 12 * * friday#3"] {
+        assert_fires_after(
+            expression,
+            "2024-01-01T00:00:00",
+            &[
+                "2024-01-19T12:00:00",
+                "2024-02-16T12:00:00",
+                "2024-03-15T12:00:00",
+            ],
+        );
+    }
+    // A fifth Monday happens only in some months: 2024 has one in January,
+    // April and July.
+    assert_fires_after(
+        "0 12 * * 1#5",
+        "2024-01-01T00:00:00",
+        &[
+            "2024-01-29T12:00:00",
+            "2024-04-29T12:00:00",
+            "2024-07-29T12:00:00",
+        ],
+    );
+    // Days combine in a list, here the first and third Mondays.
+    assert_fires_after(
+        "0 12 * * 1#1,1#3",
+        "2024-01-01T00:00:00",
+        &[
+            "2024-01-01T12:00:00",
+            "2024-01-15T12:00:00",
+            "2024-02-05T12:00:00",
+        ],
+    );
+}
+
+#[test]
+fn month_days_follow_the_rule_for_combining_the_day_fields() {
+    // Both day fields restrict the days, so a day matching either fires:
+    // the 13th, or the second Friday.
+    assert_fires_after(
+        "0 12 13 * 5#2",
+        "2024-01-01T00:00:00",
+        &[
+            "2024-01-12T12:00:00",
+            "2024-01-13T12:00:00",
+            "2024-02-09T12:00:00",
+            "2024-02-13T12:00:00",
+        ],
+    );
+    // With `*` in one of them, only the other restricts the days.
+    assert_fires_after(
+        "0 12 * * 5#2",
+        "2024-01-01T00:00:00",
+        &["2024-01-12T12:00:00", "2024-02-09T12:00:00"],
+    );
+}
+
+#[test]
+fn month_days_are_searched_backward_too() {
+    let before: Vec<String> = common::schedule("0 12 L * *")
+        .before(common::utc("2024-03-15T00:00:00"))
+        .take(3)
+        .map(|time| common::civil(&time))
+        .collect();
+    assert_eq!(
+        before,
+        [
+            "2024-02-29T12:00:00",
+            "2024-01-31T12:00:00",
+            "2023-12-31T12:00:00"
+        ]
+    );
+}
+
+#[test]
+fn month_days_out_of_place_or_out_of_range_are_errors() {
+    for (expression, message) in [
+        ("0 12 * * 15W", "'15W' belongs in the day-of-month field"),
+        ("0 12 * * LW", "'LW' belongs in the day-of-month field"),
+        ("0 12 5L * *", "'5L' belongs in the day-of-week field"),
+        ("0 12 5#3 * *", "'5#3' belongs in the day-of-week field"),
+        ("0 L * * *", "does not accept 'L'; only the day fields do"),
+        ("0 12 * L *", "does not accept 'L'; only the day fields do"),
+        ("0 12 L-31 * *", "'L-31' must count at most 30 days back"),
+        ("0 12 32W * *", "'32W' must name a day from 1 to 31"),
+        ("0 12 0W * *", "'0W' must name a day from 1 to 31"),
+        (
+            "0 12 * * 8L",
+            "'8L' must name a day of the week from 0 to 7",
+        ),
+        ("0 12 * * 5#6", "'5#6' must count from 1 to 5"),
+        ("0 12 * * 5#0", "'5#0' must count from 1 to 5"),
+        ("0 12 * * MOO#2", "'MOO' is not a valid day of the week"),
+        ("0 12 * * L", "accepts 'L' only after a day"),
+        ("0 12 L/2 * *", ""),
+    ] {
+        let error = Schedule::from_str(expression)
+            .expect_err(expression)
+            .to_string();
+        assert!(error.contains(message), "{expression:?}: {error}");
+    }
+}
