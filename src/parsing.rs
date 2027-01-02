@@ -175,14 +175,15 @@ fn check_strict_syntax(
                 _ if root_specifier.has_any() && strictness == Strictness::Crontab => {
                     return error("a crontab does not accept '?'; use '*'".to_string());
                 }
-                _ if root_specifier.mixes_numbers_and_names()
-                    && strictness == Strictness::Quartz =>
+                RootSpecifier::Specifier(Specifier::NamedRange(start, end))
+                | RootSpecifier::Period(Specifier::NamedRange(start, end), _)
+                    if root_specifier.mixes_numbers_and_names()
+                        && strictness == Strictness::Quartz =>
                 {
-                    return error(
-                        "Quartz does not accept a range with a number at one end and a name \
-                         at the other, as in '2-FRI'; use 'MON-FRI'"
-                            .to_string(),
-                    );
+                    return error(format!(
+                        "Quartz does not accept a range that joins a number and a name, as in \
+                         '{start}-{end}'; use names or numbers at both ends"
+                    ));
                 }
                 _ => {}
             }

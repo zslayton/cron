@@ -379,10 +379,14 @@ fn quartz_rejects_what_quartz_rejects() {
     );
     assert_eq!(
         error(&quartz, "0 0 12 ? * 2-FRI"),
-        "Quartz does not accept a range with a number at one end and a name at the other, \
-         as in '2-FRI'; use 'MON-FRI'"
+        "Quartz does not accept a range that joins a number and a name, as in '2-FRI'; \
+         use names or numbers at both ends"
     );
-    assert!(quartz.parse("0 0 12 1 JAN-6 ?").is_err());
+    assert_eq!(
+        error(&quartz, "0 0 12 1 JAN-6/2 ?"),
+        "Quartz does not accept a range that joins a number and a name, as in 'JAN-6'; \
+         use names or numbers at both ends"
+    );
     assert!(quartz.parse("0 0 12 ? * 0").is_err());
     assert!(quartz.parse("0 12 * * ?").is_err());
 }
